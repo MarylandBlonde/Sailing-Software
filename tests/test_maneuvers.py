@@ -1,0 +1,80 @@
+import math
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from sailing import TrackPoint, read_sail
+from sailing.maneuvers import angle_diff, classify, detect_maneuvers, estimate_wind_from
+
+SAMPLE = Path(__file__).parent / "data" / "sample_sail.fit"
+START = datetime(2026, 10, 23, 21, 0, tzinfo=timezone.utc)
+
+
+def synthetic_track(legs, speed_kn=4.0):
+    """Build a 1 Hz track from (heading, seconds) legs, turning 10 degrees a second between legs."""
+    headings = []
+    for heading, seconds in legs:
+        if headings:
+            prev = headings[-1]
+            step = 10 if angle_diff(prev, heading) > 0 else -10
+            while abs(angle_diff(headings[-1], heading)) > 10:
+                headings.append((headings[-1] + step) % 360)
+        headings += [heading] * seconds
+    lat, lon, metres = 38.96, -76.47, speed_kn * 1852 / 3600
+    points = []
+    for i, h in enumerate(headings):
+        points.append(TrackPoint(time=START + timedelta(seconds=i), lat=lat, lon=lon, speed_kn=speed_kn, heading_deg=h))
+        lat += metres * math.cos(math.radians(h)) / 111_320
+        lon += metres * math.sin(math.radians(h)) / (111_320 * math.cos(math.radians(lat)))
+    return points
+
+
+def test_angle_diff_wraps_round_north():
+    assert angle_diff(350, 10) == 20
+    assert angle_diff(10, 350) == -20
+    assert angle_diff(90, 270) in (180, -180)
+
+
+def test_classify_with_known_wind():
+    # Wind from the north: turning from NE to NW through north is a tack...
+    assert classify(45, -90, wind_from=0) == "tack"
+    # ...turning from SE to SW through south is a gybe...
+    assert classify(135, 90, wind_from=0) == "gybe"
+    # ...bearing away from close-hauled to a reach on the same side is neither...
+    assert classify(45, 60, wind_from=0) == "turn"
+    # ...and a full circle passes through both.
+    assert classify(45, 360, wind_from=0) == "spin"
+
+
+def test_detects_tacks_upwind_in_a_north_wind():
+    points = synthetic_track([(45, 60), (315, 60), (45, 60), (315, 60)])
+    found = detect_maneuvers(points, wind_from=0)
+    assert [m.kind for m in found] == ["tack", "tack", "tack"]
+    assert [round(m.turn_deg) for m in found] == [-90, 90, -90]
+
+
+def test_detects_gybes_downwind_in_a_north_wind():
+    points = synthetic_track([(150, 60), (210, 60), (150, 60)])
+    assert [m.kind for m in detect_maneuvers(points, wind_from=0)] == ["gybe", "gybe"]
+
+
+def test_straight_line_has_no_maneuvers():
+    assert detect_maneuvers(synthetic_track([(90, 200)]), wind_from=0) == []
+
+
+def test_wind_guess_from_a_beat_and_run_back():
+    # Zigzag upwind, then run back home: the boat never points within 45 degrees of north.
+    points = synthetic_track([(45, 60), (315, 60)] * 3 + [(160, 120), (200, 120)])
+    wind = estimate_wind_from(points)
+    assert abs(angle_diff(wind, 0)) <= 15
+
+
+def test_finds_the_big_turns_in_the_sample_sail():
+    sail = read_sail(SAMPLE)
+    found = detect_maneuvers(sail.points)
+    assert 4 <= len(found) <= 8
+    for m in found:
+        assert abs(m.turn_deg) >= 60
+        assert m.kind in ("tack", "gybe", "turn", "spin")
+    # The turn back west just before 21:54 swings through north.
+    big = max(found, key=lambda m: abs(m.turn_deg))
+    assert big.time.strftime("%H:%M") == "21:53" and big.turn_deg < -120
