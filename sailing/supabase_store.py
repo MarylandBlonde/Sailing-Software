@@ -1,0 +1,67 @@
+"""Tiny client for the bits of Supabase the sync job needs.
+
+Talks to Supabase's REST and Storage APIs directly with `requests`, using the
+project's secret key in the `apikey` header (Supabase's recommended way for
+server-side jobs).
+"""
+
+from __future__ import annotations
+
+import json
+
+import requests
+
+
+class SupabaseStore:
+    def __init__(self, url: str, secret_key: str, timeout: float = 30):
+        self.url = url.rstrip("/")
+        for suffix in ("/rest/v1", "/storage/v1"):
+            if self.url.endswith(suffix):
+                self.url = self.url[: -len(suffix)]
+        self.session = requests.Session()
+        self.session.headers["apikey"] = secret_key
+        self.timeout = timeout
+
+    def _check(self, resp: requests.Response) -> requests.Response:
+        if not resp.ok:
+            raise RuntimeError(f"Supabase {resp.request.method} {resp.url} failed: {resp.status_code} {resp.text[:300]}")
+        return resp
+
+    # Table: sails
+
+    def existing_sail_ids(self) -> set[int]:
+        resp = self._check(
+            self.session.get(f"{self.url}/rest/v1/sails", params={"select": "garmin_id"}, timeout=self.timeout)
+        )
+        return {row["garmin_id"] for row in resp.json()}
+
+    def upsert_sail(self, row: dict) -> None:
+        self._check(
+            self.session.post(
+                f"{self.url}/rest/v1/sails",
+                data=json.dumps(row, default=str),
+                headers={
+                    "Content-Type": "application/json",
+                    "Prefer": "resolution=merge-duplicates,return=minimal",
+                },
+                timeout=self.timeout,
+            )
+        )
+
+    # Storage
+
+    def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None:
+        self._check(
+            self.session.post(
+                f"{self.url}/storage/v1/object/{bucket}/{path}",
+                data=data,
+                headers={"Content-Type": content_type, "x-upsert": "true"},
+                timeout=self.timeout,
+            )
+        )
+
+    def download(self, bucket: str, path: str) -> bytes | None:
+        resp = self.session.get(f"{self.url}/storage/v1/object/{bucket}/{path}", timeout=self.timeout)
+        if resp.status_code in (400, 404):  # Storage reports a missing object as 400 or 404
+            return None
+        return self._check(resp).content
