@@ -349,7 +349,7 @@ async function renderOverview(sails) {
 // the live map is thrown away. Scrolling then just shows pictures (nothing
 // reloads), and only one WebGL map exists at a time. Pictures are kept for
 // this browser tab (sessionStorage), so coming back later is instant too.
-const SNAP_KEY = "sails.snap.v4."; // v4: the track is kept as a sharp line, not baked into the picture
+const SNAP_KEY = "sails.snap.v5."; // v5: drops blank pictures saved before the map had drawn (v4 kept them)
 const snapQueue = [];
 let snapping = false;
 
@@ -431,6 +431,18 @@ function hasPicture(src) {
   } catch { return true; } // can't check: carry on as before
 }
 
+// True once the map has really drawn land or water. The map paints its plain
+// background colour first and the land and water a moment later; on a slow
+// phone connection a picture taken in between is an empty grey box (only the
+// track showed on it). So also ask the map whether it has drawn any shapes.
+function hasMapShapes(gl) {
+  try {
+    if (!gl.areTilesLoaded()) return false;
+    return gl.queryRenderedFeatures().some((f) => f.layer?.type !== "background");
+  } catch { return true; } // can't ask: fall back to the colour check
+}
+const mapReady = (gl) => hasPicture(gl.getCanvas()) && hasMapShapes(gl);
+
 async function drawCardMap(s, el) {
   const t = await track(s);
   const segs = trackSegments(cutPoints(t.points, s.cuts));
@@ -465,13 +477,20 @@ async function drawCardMap(s, el) {
   // The map can report "done" a moment before it has actually painted (for
   // example right after a resize), and a picture taken then comes out black.
   // Check that something is drawn, and give it a few more chances if not.
-  for (let i = 0; i < 8 && el.isConnected && !hasPicture(gl.getCanvas()); i++) {
+  for (let i = 0; i < 8 && el.isConnected && !mapReady(gl); i++) {
     gl.triggerRepaint();
     await new Promise((ok) => { const t = setTimeout(ok, 1500); gl.once("render", () => { clearTimeout(t); setTimeout(ok, 50); }); });
     await waitIdle(gl, 4000);
   }
   if (!el.isConnected) { map.remove(); return; }
-  if (!hasPicture(gl.getCanvas())) { map.remove(); return; } // still nothing: keep the grey box, try again next visit
+  if (!mapReady(gl)) {
+    // Still not drawn (slow connection): don't save a picture. Leave this one
+    // map live so it fills in by itself once the map arrives, and try for a
+    // picture again next visit.
+    line.addTo(map);
+    el.classList.remove("drawing");
+    return;
+  }
   try {
     const src = gl.getCanvas();
     const w = el.clientWidth, h = el.clientHeight;
