@@ -44,3 +44,18 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 #legend { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px; background: var(--card); font-size: 12px; color: var(--muted); }
 #legend .bar { flex: 1; height: 8px; border-radius: 4px; }
 #timeline:empty { display: none; }
+
+/* Speed timeline (timeline.js) */
+#timeline {
+  --tl-surface: var(--card); --tl-text2: var(--muted); --tl-grid: #e7e7e7; --tl-axis: #c2c2c2; --tl-line: #257de0;
+  background: var(--card); padding: 4px 10px calc(env(safe-area-inset-bottom) + 6px); border-top: 1px solid #e7e7e7;
+}
+#timeline .tl-bar { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+#timeline .tl-bar b { flex: 1; font-weight: 600; }
+#timeline .tl-unit { font-weight: 400; color: var(--muted); }
+#timeline select { font: inherit; font-size: 13px; color: var(--text); background: var(--card); border: 1px solid #c9d2db; border-radius: 6px; padding: 3px 4px; }
+#timeline .tl-readout { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.3em; margin-top: 2px; }
+#timeline .tl-readout b { color: var(--text); }
+#timeline .tl-wrap { position: relative; height: 110px; touch-action: none; cursor: crosshair; }
+#timeline canvas { width: 100%; height: 100%; display: block; }
+.tl-boat { overflow: visible; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
