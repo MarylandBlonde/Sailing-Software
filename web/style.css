@@ -93,7 +93,6 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sheet {
   position: absolute; z-index: 1001; left: 0; right: 0; bottom: 0;
   background: var(--card); border-radius: 16px 16px 0 0; box-shadow: 0 -2px 10px rgba(11,61,92,.18);
-  padding-bottom: env(safe-area-inset-bottom);
   transform: translateY(calc(100% - var(--peek-h, var(--handle-h))));
   transition: transform .25s ease;
 }
@@ -104,8 +103,10 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sheet-handle { height: var(--handle-h); display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
 .sheet-handle span { width: 40px; height: 5px; border-radius: 3px; background: #c4cdd6; }
 /* Closed, the panel shows the handle and the four stats (app.js measures
-   them into --peek-h); the stats get extra room for the phone's gesture bar. */
-.sheet:not(.open) #sail-stats { padding-bottom: calc(10px + env(safe-area-inset-bottom)); border-bottom-color: transparent; cursor: pointer; }
+   them into --peek-h). No gesture-bar padding: Firefox on Android reports a
+   bottom inset even though the page already stops above the bar, which left a
+   big empty strip under the stats. */
+.sheet:not(.open) #sail-stats { padding-bottom: 8px; border-bottom-color: transparent; cursor: pointer; }
 .sheet-body { padding: 0 12px 10px; }
 
 #sail-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px 0 10px; text-align: center; border-bottom: 1px solid #eef1f4; }
