@@ -190,6 +190,7 @@ function drawTrack(points, maxKn, pauses = []) {
     map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 22 });
     // OpenStreetMap's licence needs its credit on the map; the "Leaflet" part doesn't.
     map.attributionControl.setPrefix(false);
+    map.on("click", () => litPair && litPair()); // tapping the map un-lights a pause pair
   }
   const lats = points.map((p) => p[1]), lons = points.map((p) => p[2]);
   trackCenter = [(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lons) + Math.max(...lons)) / 2];
@@ -232,8 +233,10 @@ function drawTrack(points, maxKn, pauses = []) {
       if (p[0] <= a) before = p;
       else if (p[0] >= b) { after = p; break; }
     }
-    if (before) pauseMarker(before, "pause", `Paused ${fmtClock(a, b)}`);
-    if (after) pauseMarker(after, "resume", "Resumed");
+    const pair = [];
+    if (before) pair.push(pauseMarker(before, "pause", `Paused ${fmtClock(a, b)}`));
+    if (after) pair.push(pauseMarker(after, "resume", `Resumed after ${fmtDuration(Math.max(60, b - a))}`));
+    linkPair(pair);
   }
   trackBounds = L.latLngBounds(points.map((p) => [p[1], p[2]]));
   map.invalidateSize();
@@ -246,10 +249,36 @@ const PAUSE_ICONS = {
   resume: '<svg viewBox="0 0 14 14" width="14" height="14"><circle cx="7" cy="7" r="6" fill="#fff" stroke="#1b8a3a" stroke-width="2"/><path d="M5.6 4.4v5.2L9.6 7z" fill="#1b2733"/></svg>',
 };
 function pauseMarker(p, kind, label) {
-  L.marker([p[1], p[2]], {
-    icon: L.divIcon({ className: "", html: PAUSE_ICONS[kind], iconSize: [14, 14], iconAnchor: [7, 7] }),
+  return L.marker([p[1], p[2]], {
+    icon: L.divIcon({ className: "pause-badge", html: PAUSE_ICONS[kind], iconSize: [14, 14], iconAnchor: [7, 7] }),
     keyboard: false,
+    riseOnHover: true,
+    zIndexOffset: 500, // above the tack and gybe badges, which are bigger
   }).bindTooltip(label).addTo(trackLayer);
+}
+
+// Hovering (or tapping, on a phone) a pause badge enlarges it and its
+// partner and joins them with a dashed line, so you can see which resume
+// goes with which pause.
+let litPair = null;
+function linkPair(pair) {
+  if (pair.length < 2) return;
+  const link = L.polyline(pair.map((m) => m.getLatLng()), { color: "#1b2733", weight: 2, dashArray: "5 6", opacity: 0.8, interactive: false });
+  const on = () => {
+    if (litPair && litPair !== off) litPair();
+    for (const m of pair) { m.getElement()?.classList.add("lit"); m.setZIndexOffset(2000); }
+    link.addTo(trackLayer);
+    litPair = off;
+  };
+  function off() {
+    for (const m of pair) { m.getElement()?.classList.remove("lit"); m.setZIndexOffset(500); }
+    link.remove();
+    if (litPair === off) litPair = null;
+  }
+  for (const m of pair) {
+    m.on("mouseover", on).on("mouseout", off);
+    m.on("click", (e) => { L.DomEvent.stopPropagation(e); litPair === off ? off() : on(); });
+  }
 }
 // "for 25 min" for a pause from a to b seconds
 function fmtClock(a, b) { return `for ${fmtDuration(Math.max(60, b - a))}`; }
