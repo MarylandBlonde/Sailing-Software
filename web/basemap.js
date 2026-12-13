@@ -66,6 +66,37 @@ async function cleanLayer() {
   });
 }
 
+// --- Light grey map for the desktop dashboard ------------------------------
+
+// OpenFreeMap "positron": pale grey land, light water, few labels. Used by the
+// dashboard's overview map and the small maps on the session cards. Each one
+// is a WebGL map, so the dashboard only keeps the ones on screen alive.
+let positronStyle = null;
+async function getPositronStyle() {
+  if (positronStyle) return positronStyle;
+  const res = await fetch("https://tiles.openfreemap.org/styles/positron");
+  if (!res.ok) throw new Error(`map style ${res.status}`);
+  return (positronStyle = await res.json());
+}
+
+// snapshot: true makes a map that can be copied into a picture (the session cards).
+export async function lightLayer({ snapshot = false } = {}) {
+  try {
+    const [style] = await Promise.all([getPositronStyle(), loadMapLibre()]);
+    return L.maplibreGL({
+      style,
+      ...(snapshot ? { padding: 0, canvasContextAttributes: { preserveDrawingBuffer: true }, preserveDrawingBuffer: true, fadeDuration: 0 } : {}),
+      attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> &copy; OpenStreetMap',
+      interactive: false,
+    });
+  } catch (e) {
+    console.warn("Light map didn't load, using a greyed street map", e);
+    return L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap", maxNativeZoom: 19, maxZoom: MAX_ZOOM, className: "tiles-muted",
+    });
+  }
+}
+
 // --- Picture-tile layers ---------------------------------------------------
 
 const streetLayer = () => L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {

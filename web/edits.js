@@ -1,0 +1,168 @@
+// Your own fixes to sails, saved in the database table sail_edits (see
+// supabase/sail_edits.sql). The sync never touches that table, so a removed
+// sail stays removed and a cut stays cut after every sync.
+//
+//   removed   true hides a sail everywhere (e.g. a run saved as a sail)
+//   cuts      [[fromS, toS], ...] stretches of the recording to leave out
+//             (seconds from the start, same as the track's t), e.g. the car
+//             ride home when you forgot to stop the watch
+//   duration_s / distance_m / avg_speed_kn  the sail's numbers after the cuts
+
+let supabase = null;
+let canEditFlag = false;
+const edits = new Map(); // garmin_id -> row
+
+// Only the edit login (<id>.admin@mdsails.pages.dev, the ID's edit password)
+// may remove and cut; the plain ID login only looks.
+export const isEditor = (email) => /\.admin@mdsails\.pages\.dev$/i.test(email || "");
+export async function initEdits(client) {
+  supabase = client;
+  const { data } = await supabase.auth.getSession();
+  canEditFlag = isEditor(data.session?.user?.email);
+  edits.clear();
+  const res = await supabase.from("sail_edits").select("*");
+  if (res.error) {
+    // Table not set up yet: everything still works, just without edits.
+    console.warn("No sail edits table yet", res.error.message);
+    return;
+  }
+  for (const row of res.data) edits.set(String(row.garmin_id), row);
+}
+
+export const canEdit = () => canEditFlag;
+export const editOf = (id) => edits.get(String(id));
+
+// Sails with edits applied: removed ones dropped, cut ones with new numbers.
+export function applyEdits(sails) {
+  return sails
+    .filter((s) => !editOf(s.garmin_id)?.removed)
+    .map((s) => {
+      const e = editOf(s.garmin_id);
+      if (!e?.cuts?.length) return s;
+      return {
+        ...s,
+        cuts: e.cuts,
+        duration_s: e.duration_s ?? s.duration_s,
+        distance_m: e.distance_m ?? s.distance_m,
+        avg_speed_kn: e.avg_speed_kn ?? s.avg_speed_kn,
+      };
+    });
+}
+
+export async function saveEdit(id, patch) {
+  const row = { ...(editOf(id) || { removed: false, cuts: [] }), ...patch, garmin_id: Number(id), updated_at: new Date().toISOString() };
+  const { error } = await supabase.from("sail_edits").upsert(row);
+  if (error) throw new Error(error.message);
+  edits.set(String(id), row);
+  return row;
+}
+
+// ---------- cutting a track ----------
+
+const inCut = (t, cuts) => cuts.some(([a, b]) => t >= a && t <= b);
+
+export function cutPoints(points, cuts) {
+  return cuts?.length ? points.filter((p) => !inCut(p[0], cuts)) : points;
+}
+
+export function cutTrack(track, cuts) {
+  if (!cuts?.length) return track;
+  return {
+    ...track,
+    points: cutPoints(track.points, cuts),
+    maneuvers: (track.maneuvers || []).filter((m) => !inCut(m.t, cuts)),
+  };
+}
+
+// Merge overlapping stretches so the list stays tidy.
+export function mergeCuts(cuts) {
+  const s = [...cuts].sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const c of s) {
+    const last = out[out.length - 1];
+    if (last && c[0] <= last[1] + 1) last[1] = Math.max(last[1], c[1]);
+    else out.push([c[0], c[1]]);
+  }
+  return out;
+}
+
+const R = 6371000;
+function meters(a, b) {
+  const toR = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * toR, dLon = (b[2] - a[2]) * toR;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * toR) * Math.cos(b[1] * toR) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// The sail's time, distance and average speed with the cuts left out.
+// Time: the original time minus the cut stretches. Distance: the original
+// distance minus what was covered inside the cuts (from the GPS points).
+export function statsAfterCuts(sail, rawPoints, cuts) {
+  const pts = rawPoints.filter((p) => p[1] != null);
+  const first = pts[0]?.[0] ?? 0, last = pts[pts.length - 1]?.[0] ?? 0;
+  let cutS = 0;
+  for (const [a, b] of cuts) cutS += Math.max(0, Math.min(b, last) - Math.max(a, first));
+  let cutM = 0, allM = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const d = meters(pts[i - 1], pts[i]);
+    allM += d;
+    if (inCut(pts[i - 1][0], cuts) || inCut(pts[i][0], cuts)) cutM += d;
+  }
+  const origDur = sail.duration_s || last - first;
+  const origDist = sail.distance_m || allM;
+  const duration_s = Math.max(0, origDur - cutS);
+  // Scale the GPS-measured cut distance to Garmin's distance, so they agree.
+  const distance_m = Math.max(0, origDist - (allM ? cutM * (origDist / allM) : 0));
+  const avg_speed_kn = duration_s ? (distance_m / duration_s) * (3600 / 1852) : 0;
+  return { duration_s, distance_m, avg_speed_kn };
+}
+
+// ---------- small shared bits of UI: confirm box and undo toast ----------
+
+export function confirmBox({ title, text, ok = "Delete" }) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement("div");
+    wrap.className = "modal-wrap";
+    wrap.innerHTML = `<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-t">
+        <h3 id="modal-t"></h3><p></p>
+        <div class="modal-btns"><button class="btn-plain" data-a="no">Cancel</button><button class="btn-danger" data-a="yes"></button></div>
+      </div>`;
+    wrap.querySelector("h3").textContent = title;
+    wrap.querySelector("p").textContent = text;
+    wrap.querySelector('[data-a="yes"]').textContent = ok;
+    const done = (v) => {
+      document.removeEventListener("keydown", onKey);
+      wrap.classList.remove("show");
+      setTimeout(() => wrap.remove(), 160);
+      resolve(v);
+    };
+    const onKey = (e) => { if (e.key === "Escape") done(false); };
+    wrap.addEventListener("click", (e) => {
+      if (e.target === wrap) done(false);
+      const a = e.target.closest("button")?.dataset.a;
+      if (a) done(a === "yes");
+    });
+    document.addEventListener("keydown", onKey);
+    document.body.append(wrap);
+    requestAnimationFrame(() => wrap.classList.add("show"));
+    wrap.querySelector('[data-a="no"]').focus();
+  });
+}
+
+let toastTimer = null;
+export function toast(text, undo) {
+  document.querySelector(".toast")?.remove();
+  clearTimeout(toastTimer);
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = `<span></span>`;
+  el.firstChild.textContent = text;
+  if (undo) {
+    const b = Object.assign(document.createElement("button"), { textContent: "Undo" });
+    b.onclick = () => { el.remove(); undo(); };
+    el.append(b);
+  }
+  document.body.append(el);
+  requestAnimationFrame(() => el.classList.add("show"));
+  toastTimer = setTimeout(() => { el.classList.remove("show"); setTimeout(() => el.remove(), 200); }, 7000);
+}

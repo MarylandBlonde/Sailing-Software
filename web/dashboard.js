@@ -1,0 +1,523 @@
+// v2 desktop dashboard: season picker, days and hours sailed, activity
+// calendar, overview map and the Recent Sessions cards.
+//
+// app.js calls renderDashboard() once the sails are loaded, and showAgain()
+// when you come back from a sail. Phones keep the simple list (app.js decides).
+
+import { lightLayer } from "./basemap.js";
+import { cutPoints } from "./edits.js";
+
+const $ = (id) => document.getElementById(id);
+const BOAT = "UMBC FJ"; // fixed for now; there will be a way to change it later
+const PINK = "#e83ec8";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+let ctx = null;          // { sails, loadTrack, open, remove }
+let season = null;       // the picked season { key, label, start, end }
+let overview = null;     // Leaflet map
+let markerLayer = null;
+
+// ---------- small helpers ----------
+
+const pad = (n) => String(n).padStart(2, "0");
+export const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const longDate = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const shortDate = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const dur = (s) => {
+  const m = Math.round((s || 0) / 60);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`;
+};
+const nm = (m) => (m ? `${(m / 1852).toFixed(1)} nm` : "–");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const startOf = (s) => new Date(s.start_time);
+
+const ICON = {
+  pin: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" fill="#e5376b"/><circle cx="12" cy="10" r="2.6" fill="#fff"/></svg>`,
+  clock: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/></g></svg>`,
+  dots: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></g></svg>`,
+  trash: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></g></svg>`,
+  ruler: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4" stroke-linecap="round"/></g></svg>`,
+};
+
+// ---------- seasons ----------
+// Spring = January to June, Fall = July to December, plus each whole year.
+
+function seasonsFor(date) {
+  const y = date.getFullYear();
+  const half = date.getMonth() < 6
+    ? { key: `spring-${y}`, label: `Spring ${y}`, start: new Date(y, 0, 1), end: new Date(y, 5, 30), order: y * 10 + 1 }
+    : { key: `fall-${y}`, label: `Fall ${y}`, start: new Date(y, 6, 1), end: new Date(y, 11, 31), order: y * 10 + 2 };
+  const year = { key: `year-${y}`, label: `${y}`, start: new Date(y, 0, 1), end: new Date(y, 11, 31), order: y * 10 + 3 };
+  return [half, year];
+}
+
+// Only the seasons and years that have at least one sail, oldest first:
+// Fall 2026, 2026, Spring 2027, 2027 ...
+function seasonOptions(sails) {
+  const all = new Map();
+  for (const s of sails) for (const o of seasonsFor(startOf(s))) all.set(o.key, o);
+  return [...all.values()].sort((a, b) => a.order - b.order);
+}
+
+const inSeason = (s, o) => {
+  const d = startOf(s);
+  return d >= o.start && d < new Date(o.end.getFullYear(), o.end.getMonth(), o.end.getDate() + 1);
+};
+
+// ---------- place names and sail centres (saved on this computer) ----------
+
+const META_KEY = "sails.meta.v1";
+let meta = {};
+try { meta = JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { meta = {}; }
+const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* full or private */ } };
+
+// Until a nearby place name is found, use Garmin's ("Annapolis Sailing" -> "Annapolis").
+const placeOf = (s) => meta[s.garmin_id]?.place || (s.name || "").replace(/\s*Sailing$/i, "") || "Somewhere on the water";
+
+// Average of all the GPS points, so the marker sits in the middle of the sail.
+function meanCenter(points) {
+  let la = 0, lo = 0, n = 0;
+  for (const p of points) if (p[1] != null && p[2] != null) { la += p[1]; lo += p[2]; n++; }
+  return n ? [la / n, lo / n] : null;
+}
+
+// Tracks: download each once, a few at a time.
+const trackPromises = new Map();
+let active = 0;
+const waiting = [];
+function track(s) {
+  if (!trackPromises.has(s.garmin_id)) {
+    trackPromises.set(s.garmin_id, new Promise((ok, fail) => {
+      const run = () => {
+        active++;
+        ctx.loadTrack(s).then(ok, fail).finally(() => { active--; waiting.shift()?.(); });
+      };
+      active < 4 ? run() : waiting.push(run);
+    }));
+  }
+  return trackPromises.get(s.garmin_id);
+}
+
+// Name the spot from the map (OpenStreetMap's Nominatim), like "Bembe Beach"
+// or "Oceanport": the closest neighbourhood, hamlet or town to the middle of
+// the sail, or to where it started if the middle is out on open water.
+// Nominatim allows one request a second, and each answer is kept for good.
+const PLACE_FIELDS = ["neighbourhood", "hamlet", "suburb", "quarter", "isolated_dwelling", "village", "town", "city_district", "city", "municipality"];
+let geoChain = Promise.resolve();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function reverse([lat, lon]) {
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=16&accept-language=en&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`place lookup ${res.status}`);
+  const a = (await res.json()).address || {};
+  for (const f of PLACE_FIELDS) if (a[f]) return a[f];
+  return null;
+}
+
+function lookupPlace(s, center, start) {
+  geoChain = geoChain.then(async () => {
+    if (meta[s.garmin_id]?.place) return;
+    try {
+      let place = await reverse(center);
+      if (!place && start) { await sleep(1100); place = await reverse(start); }
+      if (place) {
+        meta[s.garmin_id] = { ...meta[s.garmin_id], place };
+        saveMeta();
+        for (const el of document.querySelectorAll(`[data-place="${s.garmin_id}"]`)) el.textContent = place;
+      }
+    } catch (e) { console.warn("Couldn't name this sail's spot", e); }
+    await sleep(1100);
+  });
+}
+
+// Fill in the centre (and place name) for every sail, then put the markers up.
+async function ensureMeta(s) {
+  const m = meta[s.garmin_id];
+  if (m?.c) { if (!m.place) lookupPlace(s, m.c, m.st); return m; }
+  const t = await track(s);
+  const pts = cutPoints(t.points || [], s.cuts);
+  const c = meanCenter(pts);
+  if (!c) return null;
+  const first = pts.find((p) => p[1] != null);
+  meta[s.garmin_id] = { ...m, c, st: first ? [first[1], first[2]] : null };
+  saveMeta();
+  lookupPlace(s, c, meta[s.garmin_id].st);
+  return meta[s.garmin_id];
+}
+
+// ---------- the hover card (calendar squares and map markers) ----------
+
+let hoverTimer = null;
+function sailCardHTML(s) {
+  const d = startOf(s);
+  return `<div class="hc-title">${ymd(d)}</div>
+    <div class="hc-line hc-muted">${longDate(d)}</div>
+    <div class="hc-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+    <div class="hc-line">${ICON.clock}<span>${dur(s.duration_s)}</span></div>
+    <span class="boat-chip">${BOAT}</span>`;
+}
+
+function showHover(target, html) {
+  clearTimeout(hoverTimer);
+  const card = $("hover-card");
+  card.innerHTML = html;
+  card.hidden = false;
+  card.classList.remove("show", "below");
+  const r = target.getBoundingClientRect();
+  const w = card.offsetWidth, h = card.offsetHeight;
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  let top = r.top - h - 14;
+  if (top < 8) { top = r.bottom + 14; card.classList.add("below"); }
+  card.style.left = `${left}px`;
+  card.style.top = `${top}px`;
+  card.style.setProperty("--arrow-x", `${r.left + r.width / 2 - left}px`);
+  requestAnimationFrame(() => card.classList.add("show"));
+}
+function hideHover() {
+  clearTimeout(hoverTimer);
+  const card = $("hover-card");
+  card.classList.remove("show");
+  hoverTimer = setTimeout(() => (card.hidden = true), 160);
+}
+
+// ---------- stats card: days and hours ----------
+
+function renderStats(sails) {
+  const days = new Set(sails.map((s) => ymd(startOf(s)))).size;
+  const hours = sails.reduce((a, s) => a + (s.duration_s || 0), 0) / 3600;
+
+  // Hours adding up over the season, drawn as a rising line.
+  const W = 300, H = 70;
+  const t0 = season.start.getTime(), t1 = new Date(season.end.getFullYear(), season.end.getMonth(), season.end.getDate() + 1).getTime();
+  const x = (t) => ((t - t0) / (t1 - t0)) * W;
+  const y = (h) => H - 2 - (hours ? (h / hours) * (H - 6) : 0);
+  const sorted = [...sails].sort((a, b) => startOf(a) - startOf(b));
+  let acc = 0;
+  const pts = [[0, y(0)]];
+  for (const s of sorted) {
+    const t = startOf(s).getTime();
+    pts.push([x(t), y(acc)]);
+    acc += (s.duration_s || 0) / 3600;
+    pts.push([x(t + (s.duration_s || 0) * 1000), y(acc)]);
+  }
+  const endX = Math.min(W, x(Math.min(Date.now(), t1)));
+  pts.push([Math.max(endX, pts[pts.length - 1][0]), y(acc)]);
+  const line = pts.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(" ");
+  const area = `0,${H} ${line} ${pts[pts.length - 1][0].toFixed(1)},${H}`;
+
+  $("stats-card").innerHTML = `
+    <div class="stat"><span class="stat-k">Days sailing</span><b class="stat-v">${days}</b></div>
+    <div class="stat stat-hours">
+      <div class="stat-top"><span class="stat-k">Hours sailed</span><b class="stat-v">${hours < 10 ? hours.toFixed(1) : Math.round(hours)}</b></div>
+      <svg class="hours-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Hours sailed adding up over ${esc(season.label)}">
+        <polygon points="${area}" fill="rgba(47,127,230,.12)"/>
+        <polyline points="${line}" fill="none" stroke="#2f7fe6" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      </svg>
+      <div class="hours-axis"><span>${MONTHS[season.start.getMonth()]}</span><span>${MONTHS[season.end.getMonth()]}</span></div>
+    </div>`;
+}
+
+// ---------- activity calendar ----------
+
+function renderCalendar(sails) {
+  const byDay = new Map();
+  for (const s of [...sails].sort((a, b) => startOf(a) - startOf(b))) {
+    const k = ymd(startOf(s));
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k).push(s);
+  }
+  const first = new Date(season.start);
+  const gridStart = new Date(first.getFullYear(), first.getMonth(), first.getDate() - first.getDay()); // the Sunday before
+  const last = season.end;
+  const weeks = Math.ceil(((last - gridStart) / 864e5 + 1) / 7);
+
+  const cal = $("calendar");
+  cal.style.setProperty("--weeks", weeks);
+  const cells = [];
+  // Month names across the top, over the week each month starts in.
+  for (let m = first.getMonth(); m <= last.getMonth(); m++) {
+    const d1 = new Date(first.getFullYear(), m, 1);
+    const col = Math.floor((d1 - gridStart) / 864e5 / 7) + 2;
+    cells.push(`<span class="cal-month" style="grid-column:${col} / span 4">${MONTHS[m]}</span>`);
+  }
+  ["S", "M", "T", "W", "T", "F", "S"].forEach((l, i) => cells.push(`<span class="cal-day" style="grid-row:${i + 2}">${l}</span>`));
+  for (let w = 0; w < weeks; w++) {
+    for (let dow = 0; dow < 7; dow++) {
+      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + w * 7 + dow);
+      if (d < first || d > last) continue;
+      const k = ymd(d);
+      const sailed = byDay.has(k);
+      cells.push(`<button class="cal-cell${sailed ? " sailed" : ""}" style="grid-column:${w + 2};grid-row:${dow + 2}" data-day="${k}"${sailed ? "" : ' tabindex="-1"'} aria-label="${esc(shortDate(d))}${sailed ? ", sailed" : ""}"></button>`);
+    }
+  }
+  cal.innerHTML = cells.join("");
+  sizeCalendar();
+
+  for (const el of cal.querySelectorAll(".cal-cell")) {
+    const day = byDay.get(el.dataset.day);
+    const [Y, M, D] = el.dataset.day.split("-").map(Number);
+    const html = day
+      ? sailCardHTML(day[0]) + (day.length > 1 ? `<div class="hc-more">+${day.length - 1} more that day</div>` : "")
+      : `<div class="hc-title hc-small">${shortDate(new Date(Y, M - 1, D))}</div>`;
+    el.addEventListener("mouseenter", () => showHover(el, html));
+    el.addEventListener("focus", () => showHover(el, html));
+    el.addEventListener("mouseleave", hideHover);
+    el.addEventListener("blur", hideHover);
+    // Several sails on one day: open the first one.
+    if (day) el.addEventListener("click", () => { hideHover(); ctx.open(day[0]); });
+  }
+}
+
+// Square size: as big as fits the card's width (between 9 and 26 px), so
+// squares stay square whether the season is 6 months or a whole year.
+function sizeCalendar() {
+  const cal = $("calendar");
+  const weeks = +cal.style.getPropertyValue("--weeks") || 1;
+  const width = cal.clientWidth;
+  if (!width) return;
+  const per = (width - 22) / weeks;            // room for one square plus its gap
+  const gap = Math.max(2, Math.min(6, Math.round(per * 0.22)));
+  const cell = Math.max(8, Math.min(26, Math.floor(per - gap)));
+  cal.style.setProperty("--gap", `${gap}px`);
+  cal.style.setProperty("--cell", `${cell}px`);
+}
+if ("ResizeObserver" in window) new ResizeObserver(sizeCalendar).observe(document.getElementById("calendar"));
+window.addEventListener("resize", sizeCalendar);
+
+// ---------- overview map ----------
+
+async function renderOverview(sails) {
+  if (!overview) {
+    overview = L.map("overview-map", { zoomControl: true, maxZoom: 18, worldCopyJump: true });
+    overview.attributionControl.setPrefix(false);
+    overview.setView([39, -76.4], 8);
+    lightLayer().then((l) => l.addTo(overview));
+    markerLayer = L.layerGroup().addTo(overview);
+    overview.on("movestart", hideHover);
+  }
+  markerLayer.clearLayers();
+  const mine = season.key;
+  const placed = [];
+  const fit = () => {
+    if (!placed.length) return;
+    overview.fitBounds(L.latLngBounds(placed), { padding: [40, 40], maxZoom: 13 });
+  };
+  await Promise.all(sails.map(async (s) => {
+    let m;
+    try { m = await ensureMeta(s); } catch (e) { console.warn("Track didn't load", e); return; }
+    if (!m?.c || season.key !== mine) return;
+    const icon = L.divIcon({ className: "sail-pin", html: "<span></span>", iconSize: [34, 34] });
+    const mk = L.marker(m.c, { icon, keyboard: true, alt: ymd(startOf(s)), riseOnHover: true }).addTo(markerLayer);
+    mk.on("mouseover", () => showHover(mk.getElement(), sailCardHTML(s)));
+    mk.on("mouseout", hideHover);
+    mk.on("click", () => { hideHover(); ctx.open(s); });
+    placed.push(m.c);
+    fit();
+  }));
+}
+
+// ---------- Recent Sessions cards ----------
+
+// Each card's map is drawn once with a live map, then saved as a picture and
+// the live map is thrown away. Scrolling then just shows pictures (nothing
+// reloads), and only one WebGL map exists at a time. Pictures are kept for
+// this browser tab (sessionStorage), so coming back later is instant too.
+const SNAP_KEY = "sails.snap.v1.";
+const snapQueue = [];
+let snapping = false;
+
+function trackSegments(points) {
+  const segs = [];
+  let seg = [], prev = null;
+  for (const p of points || []) {
+    if (p[1] == null) continue;
+    if (prev && p[0] - prev[0] > 10) { if (seg.length) segs.push(seg); seg = []; }
+    seg.push([p[1], p[2]]);
+    prev = p;
+  }
+  if (seg.length) segs.push(seg);
+  return segs;
+}
+
+function showPicture(el, url) {
+  el.replaceChildren(Object.assign(new Image(), { src: url, alt: "", className: "sess-pic", draggable: false }));
+}
+
+function queueCardMap(s, el) {
+  let url = null;
+  try { url = sessionStorage.getItem(SNAP_KEY + s.garmin_id); } catch { /* blocked */ }
+  if (url) return showPicture(el, url);
+  snapQueue.push([s, el]);
+  if (!snapping) drainSnaps();
+}
+
+async function drainSnaps() {
+  snapping = true;
+  while (snapQueue.length) {
+    const [s, el] = snapQueue[0];
+    // Wait while the dashboard is hidden (you're looking at a sail).
+    while (el.isConnected && !el.clientWidth) await sleep(500);
+    snapQueue.shift();
+    if (!el.isConnected) continue; // the cards were rebuilt meanwhile
+    try { await drawCardMap(s, el); } catch (e) { console.warn("Card map failed", e); }
+  }
+  snapping = false;
+}
+
+const waitIdle = (gl, ms) => new Promise((ok) => {
+  const t = setTimeout(ok, ms);
+  const done = () => { clearTimeout(t); ok(); };
+  if (gl.loaded() && gl.areTilesLoaded()) setTimeout(done, 50);
+  else gl.once("idle", done);
+});
+
+async function drawCardMap(s, el) {
+  const t = await track(s);
+  const segs = trackSegments(cutPoints(t.points, s.cuts));
+  // A still map: no dragging or zooming; clicking anywhere on the card opens the sail.
+  const map = L.map(el, {
+    zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25, fadeAnimation: false, zoomAnimation: false,
+    dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
+  });
+  const line = L.polyline(segs, { color: PINK, weight: 2.5, opacity: 0.95, interactive: false });
+  if (segs.length) map.fitBounds(line.getBounds(), { padding: [18, 18] });
+  else if (s.south != null) map.fitBounds([[s.south, s.west], [s.north, s.east]], { padding: [18, 18] });
+  else map.setView([39, -76.4], 10);
+  const base = await lightLayer({ snapshot: true });
+  base.addTo(map);
+  const gl = base.getMaplibreMap?.();
+  if (!gl) { line.addTo(map); return; } // the fallback picture map: just leave it live
+
+  await waitIdle(gl, 8000);
+  try {
+    const src = gl.getCanvas();
+    const w = el.clientWidth, h = el.clientHeight;
+    const k = src.width / w; // device pixels per CSS pixel
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(w * k), height: Math.round(h * k) });
+    const g = c.getContext("2d");
+    g.drawImage(src, 0, 0, c.width, c.height);
+    g.strokeStyle = PINK; g.lineWidth = 2.5 * k; g.lineJoin = g.lineCap = "round"; g.globalAlpha = 0.95;
+    for (const seg of segs) {
+      g.beginPath();
+      seg.forEach((ll, i) => {
+        const p = map.latLngToContainerPoint(ll);
+        i ? g.lineTo(p.x * k, p.y * k) : g.moveTo(p.x * k, p.y * k);
+      });
+      g.stroke();
+    }
+    const url = c.toDataURL("image/jpeg", 0.88);
+    map.remove();
+    showPicture(el, url);
+    try { sessionStorage.setItem(SNAP_KEY + s.garmin_id, url); } catch { /* full: keep it in the page only */ }
+  } catch (e) {
+    // Couldn't read the map back as a picture: keep it live instead.
+    console.warn("Couldn't save the card map as a picture", e);
+    line.addTo(map);
+  }
+}
+
+function renderSessions(sails) {
+  const box = $("sessions");
+  box.innerHTML = sails.map((s) => {
+    const d = startOf(s);
+    return `<article class="sess-card" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the sail on ${ymd(d)}">
+      <div class="sess-map"></div>
+      <div class="sess-info">
+        <div class="sess-title">${ymd(d)}</div>
+        <div class="sess-date">${longDate(d)}</div>
+        <div class="sess-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+        <div class="sess-row">
+          <span class="sess-line">${ICON.clock}<span>${dur(s.duration_s)}</span></span>
+          <span class="sess-line">${ICON.ruler}<span>${nm(s.distance_m)}</span></span>
+        </div>
+        ${ctx.remove ? `<button class="sess-more" aria-label="More for this session" aria-haspopup="menu">${ICON.dots}</button>` : ""}
+      </div>
+    </article>`;
+  }).join("");
+  for (const card of box.querySelectorAll(".sess-card")) {
+    const s = sails.find((x) => String(x.garmin_id) === card.dataset.id);
+    card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more")) ctx.open(s); });
+    card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter") ctx.open(s); });
+    queueCardMap(s, card.querySelector(".sess-map"));
+  }
+}
+
+// The little menu behind each card's three dots. Just Remove for now.
+let menuEl = null;
+function closeMenu() {
+  if (!menuEl) return;
+  menuEl.classList.remove("show");
+  const el = menuEl; menuEl = null;
+  setTimeout(() => el.remove(), 140);
+  document.removeEventListener("pointerdown", outside, true);
+  document.removeEventListener("keydown", escKey);
+}
+const outside = (e) => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest(".sess-more")) closeMenu(); };
+const escKey = (e) => { if (e.key === "Escape") closeMenu(); };
+function openMenu(btn, s) {
+  const again = menuEl?.dataset.id === String(s.garmin_id);
+  closeMenu();
+  if (again) return; // second click on the dots closes it
+  menuEl = document.createElement("div");
+  menuEl.className = "pop-menu";
+  menuEl.dataset.id = s.garmin_id;
+  menuEl.setAttribute("role", "menu");
+  menuEl.innerHTML = `<button role="menuitem" class="pop-danger">${ICON.trash}<span>Remove</span></button>`;
+  menuEl.querySelector("button").onclick = (e) => { e.stopPropagation(); closeMenu(); ctx.remove(s); };
+  document.body.append(menuEl);
+  const r = btn.getBoundingClientRect();
+  const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+  const up = r.bottom + 6 + h > window.innerHeight - 8; // no room below: open upwards
+  menuEl.style.left = `${Math.max(8, r.right - w)}px`;
+  menuEl.style.top = `${up ? r.top - 6 - h : r.bottom + 6}px`;
+  menuEl.style.transformOrigin = up ? "bottom right" : "top right";
+  requestAnimationFrame(() => menuEl?.classList.add("show"));
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", escKey);
+  menuEl.querySelector("button").focus();
+}
+window.addEventListener("scroll", closeMenu, true);
+
+// A sail was cut: draw its card picture and centre again next time.
+export function forgetSail(id) {
+  try { sessionStorage.removeItem(SNAP_KEY + id); } catch { /* blocked */ }
+  if (meta[id]) { delete meta[id].c; saveMeta(); }
+}
+
+// ---------- putting it together ----------
+
+function applySeason(key) {
+  const opts = seasonOptions(ctx.sails);
+  season = opts.find((o) => o.key === key) || opts[opts.length - 1];
+  $("dash-title").textContent = `${season.label} Performance Log`;
+  $("season-select").value = season.key;
+  const inS = ctx.sails.filter((s) => inSeason(s, season));
+  renderStats(inS);
+  renderCalendar(inS);
+  renderOverview(inS);
+}
+
+// sails: newest first. loadTrack(sail) -> track JSON. open(sail) shows it.
+// remove(sail): asks and removes it (left out for guest accounts).
+export function renderDashboard(sails, loadTrack, open, remove = null) {
+  ctx = { sails, loadTrack, open, remove };
+  const opts = seasonOptions(sails);
+  const sel = $("season-select");
+  sel.innerHTML = opts.map((o) => `<option value="${o.key}">${esc(o.label)}</option>`).join("");
+  sel.onchange = () => applySeason(sel.value);
+  $("dash-empty").hidden = sails.length > 0;
+  $("dash-body").hidden = sails.length === 0;
+  if (!sails.length) return;
+  // Start on the season of the newest sail (Fall 2026 rather than all of 2026),
+  // or stay on the one you picked when the dashboard is rebuilt.
+  const keep = season && opts.some((o) => o.key === season.key) ? season.key : null;
+  applySeason(keep || seasonsFor(startOf(sails[0]))[0].key);
+  renderSessions(sails);
+}
+
+// Coming back from a sail: maps that were hidden need to re-measure.
+export function showAgain() {
+  if (overview) overview.invalidateSize();
+}

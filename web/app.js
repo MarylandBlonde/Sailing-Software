@@ -2,6 +2,11 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
+import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
+import { initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, confirmBox, toast } from "./edits.js";
+
+// Wide screens (desktop) get the v2 dashboard; phones keep the simple list.
+const desktop = window.matchMedia("(min-width: 900px)");
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -10,6 +15,7 @@ const KN_PER_MPS = 3600 / 1852;
 let map = null;
 let trackLayer = null;
 let sailsCache = null;
+let sailsRaw = null; // straight from the database, before your removals and cuts
 let trackBounds = null;
 let trackCenter = null;
 
@@ -46,12 +52,34 @@ export function smoothSpeeds(points, windowS = 10) {
 }
 
 function show(view, title) {
-  for (const id of ["signin-view", "list-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
+  // Remember where the dashboard was scrolled to, for coming back from a sail.
+  if (!$("dash-view").hidden && view !== "dash-view") dashScroll = $("dash-view").scrollTop;
+  for (const id of ["signin-view", "list-view", "dash-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
   // The sail view is a full-screen map with its own floating buttons.
   document.querySelector("header").hidden = view === "sail-view";
-  $("settings-btn").hidden = view !== "list-view";
+  $("settings-btn").hidden = view !== "list-view" && view !== "dash-view";
   $("settings-back").hidden = view !== "settings-view";
   $("title").textContent = title;
+}
+
+let dashScroll = 0;
+let dashBuiltFor = null;
+
+async function showDashboard() {
+  show("dash-view", "Dashboard");
+  try {
+    const sails = await loadSails();
+    if (dashBuiltFor !== sails) {
+      renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null);
+      dashBuiltFor = sails;
+    } else {
+      showAgain();
+    }
+    $("dash-view").scrollTop = dashScroll;
+  } catch (e) {
+    $("dash-empty").hidden = false;
+    $("dash-empty").textContent = `Couldn't load sessions: ${e.message}`;
+  }
 }
 
 function fmtDuration(s) {
@@ -78,10 +106,15 @@ async function signIn(event) {
   event.preventDefault();
   const form = new FormData(event.target);
   $("signin-error").textContent = "";
-  const { error } = await supabase.auth.signInWithPassword({
-    email: idToEmail(form.get("id")),
-    password: form.get("password"),
-  });
+  // One ID, two passwords: the view password signs in to <id>@..., the edit
+  // password to the ID's twin account <id>.admin@..., which may remove and
+  // cut sessions (see supabase/sail_edits.sql). Try the view one first.
+  const email = idToEmail(form.get("id"));
+  const password = form.get("password");
+  let { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error?.message === "Invalid login credentials" && email.endsWith(`@${ID_DOMAIN}`)) {
+    ({ error } = await supabase.auth.signInWithPassword({ email: email.replace("@", ".admin@"), password }));
+  }
   if (error) {
     $("signin-error").textContent =
       error.message === "Invalid login credentials" ? "Wrong ID or password." : error.message;
@@ -97,8 +130,10 @@ async function loadSails() {
     .select("garmin_id,name,start_time,duration_s,distance_m,avg_speed_kn,max_speed_kn,track_path")
     .order("start_time", { ascending: false });
   if (error) throw error;
-  sailsCache = data;
-  return data;
+  sailsRaw = data;
+  await initEdits(supabase);
+  sailsCache = applyEdits(sailsRaw);
+  return sailsCache;
 }
 
 async function showList() {
@@ -124,7 +159,7 @@ async function showList() {
     );
     $("list-status").textContent = sails.length ? "" : "No sails yet. They appear here after the next sync.";
   } catch (e) {
-    $("list-status").textContent = `Couldn't load sails: ${e.message}`;
+    $("list-status").textContent = `Couldn't load sessions: ${e.message}`;
   }
 }
 
@@ -280,16 +315,74 @@ function initSheet() {
   });
 }
 
+// After a removal or cut: rebuild the list of sails from the saved edits.
+function refreshSails() { sailsCache = applyEdits(sailsRaw); }
+
+async function removeSail(s) {
+  const ok = await confirmBox({
+    title: "Remove this session?",
+    text: `${ymd(new Date(s.start_time))} will disappear from your sessions, stats and calendar. New syncs won't bring it back.`,
+    ok: "Remove",
+  });
+  if (!ok) return;
+  try {
+    await saveEdit(s.garmin_id, { removed: true });
+  } catch (e) { return toast(`Couldn't remove it: ${e.message}`); }
+  refreshSails();
+  await showDashboard();
+  toast("Session removed", async () => {
+    await saveEdit(s.garmin_id, { removed: false });
+    refreshSails();
+    showDashboard();
+  });
+}
+
+const fmtCut = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);
+
+let current = null; // the sail on screen: { id, raw track }
+document.addEventListener("trim-request", async (e) => {
+  if (!current || !canEdit()) return;
+  const { from, to } = e.detail;
+  const id = current.id;
+  const raw = sailsRaw.find((s) => String(s.garmin_id) === id);
+  const before = editOf(id) || { cuts: [] };
+  const cuts = mergeCuts([...(before.cuts || []), [from, to]]);
+  const left = cutTrack(current.track, cuts).points.filter((p) => p[1] != null).length;
+  if (left < 10) return toast("That would cut the whole session. To get rid of it, use Remove on the dashboard instead.");
+  const ok = await confirmBox({
+    title: "Cut this stretch?",
+    text: `${fmtCut(to - from)} will be taken out of this session: the map, the speed chart and its time and distance. New syncs won't bring it back.`,
+    ok: "Cut",
+  });
+  if (!ok) return document.dispatchEvent(new Event("trim-cancel"));
+  try {
+    await saveEdit(id, { cuts, ...statsAfterCuts(raw, current.track.points, cuts) });
+  } catch (err) { return toast(`Couldn't save the cut: ${err.message}`); }
+  forgetSail(id);
+  refreshSails();
+  await showSail(id);
+  toast(`Cut ${fmtCut(to - from)} from this session`, async () => {
+    const prev = before.cuts || [];
+    await saveEdit(id, { cuts: prev, ...(prev.length ? statsAfterCuts(raw, current.track.points, prev) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
+    forgetSail(id);
+    refreshSails();
+    showSail(id);
+  });
+});
+
 async function showSail(id) {
   const sails = await loadSails();
   const sail = sails.find((s) => String(s.garmin_id) === id);
   if (!sail) return showList();
   show("sail-view", sail.name || "Sail");
+  $("sail-date").textContent = ymd(new Date(sail.start_time));
   $("sail-stats").innerHTML = `<div class="stats-msg">Loading track…</div>`;
   $("timeline").replaceChildren();
   setSheet(false);
   try {
-    const track = await loadTrack(sail);
+    const rawTrack = await loadTrack(sail);
+    current = { id, track: rawTrack };
+    const track = cutTrack(rawTrack, sail.cuts); // your cuts left out
     const points = track.points; // [seconds, lat, lon, knots, heading]
     // Max = best 5 s average (same as the speed timeline), not a 1 s GPS spike.
     const maxKn = Math.max(...timelineSpeeds(points, 5)) || 1;
@@ -301,7 +394,7 @@ async function showSail(id) {
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
     updatePeek(); // before drawing, so the course is fitted above the stats
     drawTrack(points, maxKn);
-    document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map } }));
+    document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map, canEdit: canEdit() } }));
   } catch (e) {
     $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;
     $("sail-stats").firstChild.textContent = `Couldn't load this track: ${e.message}`;
@@ -316,8 +409,12 @@ async function route() {
   if (!data.session) return show("signin-view", "Sails");
   if (location.hash === "#settings") return showSettings();
   const m = location.hash.match(/^#sail\/(\d+)$/);
-  return m ? showSail(m[1]) : showList();
+  if (m) return showSail(m[1]);
+  return desktop.matches ? showDashboard() : showList();
 }
+
+// Resizing the window across the phone/desktop width swaps list and dashboard.
+desktop.addEventListener("change", () => { if (!location.hash) route(); });
 
 $("signin-form").addEventListener("submit", signIn);
 $("back").onclick = () => (location.hash = "");
@@ -326,6 +423,8 @@ initSheet();
 $("signout").onclick = async () => {
   await supabase.auth.signOut();
   sailsCache = null;
+  sailsRaw = null;
+  dashBuiltFor = null;
   location.hash = "";
   route();
 };
