@@ -1,8 +1,8 @@
-// v2 desktop dashboard: season picker, days and hours sailed, activity
+// v2 dashboard (desktop and phone): season picker, days and hours sailed, activity
 // calendar, overview map and the Recent Sessions cards.
 //
 // app.js calls renderDashboard() once the sails are loaded, and showAgain()
-// when you come back from a sail. Phones keep the simple list (app.js decides).
+// when you come back from a sail. On a phone, style.css stacks it in one column.
 
 import { lightLayer } from "./basemap.js";
 import { cutPoints } from "./edits.js";
@@ -22,6 +22,8 @@ let markerLayer = null;
 const pad = (n) => String(n).padStart(2, "0");
 export const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const longDate = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const dayDate = (d) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const kts = (v) => (v != null ? `${v.toFixed(1)} kts` : "–");
 const shortDate = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const dur = (s) => {
   const m = Math.round((s || 0) / 60);
@@ -36,6 +38,10 @@ const ICON = {
   clock: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/></g></svg>`,
   dots: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></g></svg>`,
   trash: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></g></svg>`,
+  // A small sailboat, for the phone tiles
+  boat: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e8f0fc"/><path d="M12.6 4.5v10h5.2z" fill="#2f7fe6"/><path d="M11.4 7v7.5H7.2z" fill="#7fb0f0"/><path d="M5.5 16h13l-1.8 2.6H7.3z" fill="#1b2733"/></svg>`,
+  wind: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8h10.5a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12h15.5a2.5 2.5 0 1 1-2.5 2.5"/><path d="M3 16h7"/></g></svg>`,
+  temp: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6"/></g></svg>`,
   ruler: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4" stroke-linecap="round"/></g></svg>`,
 };
 
@@ -430,19 +436,48 @@ async function drawCardMap(s, el) {
   }
 }
 
+// Wind and air temperature for a tile, from the sail's weather (saved in its
+// track file by the sync). Kept with the place names, so it loads once.
+function fillWeather(s, card) {
+  const put = (w, f) => {
+    card.querySelector(".sx-wind").textContent = w != null ? `${Math.round(w)} kts` : "–";
+    card.querySelector(".sx-temp").textContent = f != null ? `${Math.round(f)}°F` : "–";
+  };
+  const m = meta[s.garmin_id];
+  // (No weather yet? Look again next time: the sync may add it later.)
+  if (m?.wx?.some((v) => v != null)) return put(...m.wx);
+  track(s).then((t) => {
+    const wx = [t.weather?.wind?.avg_kn ?? null, t.weather?.air?.f ?? null];
+    meta[s.garmin_id] = { ...meta[s.garmin_id], wx };
+    saveMeta();
+    put(...wx);
+  }).catch(() => put(null, null));
+}
+
+// One card per session. Desktop shows the map on top with a few lines under
+// it; a phone shows one full-width card: date, place and day, a row of
+// numbers (duration, average and top speed, wind, air), then the map.
 function renderSessions(sails) {
   const box = $("sessions");
   box.innerHTML = sails.map((s) => {
     const d = startOf(s);
-    return `<article class="sess-card" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the sail on ${ymd(d)}">
+    return `<article class="sess-card" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the session on ${ymd(d)}">
       <div class="sess-map"></div>
       <div class="sess-info">
-        <div class="sess-title">${ymd(d)}</div>
+        <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(d)}</div>
         <div class="sess-date">${longDate(d)}</div>
-        <div class="sess-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+        <div class="sess-sub"><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span> · ${dayDate(d)}</div>
+        <div class="sess-line sess-place">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
         <div class="sess-row">
           <span class="sess-line">${ICON.clock}<span>${dur(s.duration_s)}</span></span>
           <span class="sess-line">${ICON.ruler}<span>${nm(s.distance_m)}</span></span>
+        </div>
+        <div class="sess-stats">
+          <div><span>Duration</span><b>${dur(s.duration_s)}</b></div>
+          <div><span>SOG</span><b>${kts(s.avg_speed_kn)}</b></div>
+          <div><span>Max</span><b>${kts(s.max_speed_kn)}</b></div>
+          <div><span title="Wind" aria-label="Wind">${ICON.wind}</span><b class="sx-wind">…</b></div>
+          <div><span title="Air temperature" aria-label="Air temperature">${ICON.temp}</span><b class="sx-temp">…</b></div>
         </div>
         ${ctx.remove ? `<button class="sess-more" aria-label="More for this session" aria-haspopup="menu">${ICON.dots}</button>` : ""}
       </div>
@@ -453,6 +488,7 @@ function renderSessions(sails) {
     card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more")) ctx.open(s); });
     card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
     card.addEventListener("keydown", (e) => { if (e.key === "Enter") ctx.open(s); });
+    fillWeather(s, card);
     queueCardMap(s, card.querySelector(".sess-map"));
   }
 }
