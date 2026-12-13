@@ -9,7 +9,7 @@ on:
         description: "Check from this date (YYYY-MM-DD). Leave empty for the last 14 days."
         required: false
       weather:
-        description: "Instead of syncing, add wind and weather to sails saved earlier"
+        description: "Instead of syncing, add wind and weather to sails saved earlier (also corrects their max speed)"
         type: choice
         default: "no"
         options: ["no", "only sails without it", "redo every sail"]

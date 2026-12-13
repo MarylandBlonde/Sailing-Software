@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 
 from .fit_reader import Sail, TrackPoint, read_sail
 from .maneuvers import detect_maneuvers
+from .speed import max_sustained_kn
 from .supabase_store import SupabaseStore
 
 log = logging.getLogger("sync")
@@ -123,7 +124,8 @@ def sail_row(garmin_id: int, activity: dict, sail: Sail) -> dict:
         "duration_s": sail.duration_s,
         "distance_m": sail.distance_m,
         "avg_speed_kn": sail.avg_speed_kn,
-        "max_speed_kn": sail.max_speed_kn,
+        # Best 5 s average, not Garmin's 1 s peak, so it matches the speed timeline.
+        "max_speed_kn": max_sustained_kn(sail.points),
         "south": south,
         "west": west,
         "north": north,
@@ -217,6 +219,15 @@ def sync(since: date) -> int:
     return added
 
 
+def fix_max_speed(store: SupabaseStore, row: dict, doc: dict) -> None:
+    """Sails saved before 2026-12-13 have Garmin's 1 s peak as max speed.
+    Swap in the 5 s best, which is what the app's speed timeline can show."""
+    best = max_sustained_kn(points_from_track(doc))
+    if best is not None and abs((row.get("max_speed_kn") or 0) - best) > 0.005:
+        store.update_sail(row["garmin_id"], {"max_speed_kn": best})
+        log.info("Max speed for %s: %.2f -> %.2f kn", row["garmin_id"], row.get("max_speed_kn") or 0, best)
+
+
 def refresh_weather(redo_all: bool = False) -> int:
     """Add wind and weather to sails saved before this feature existed."""
     for name in ("SUPABASE_URL", "SUPABASE_SECRET_KEY"):
@@ -224,12 +235,13 @@ def refresh_weather(redo_all: bool = False) -> int:
             raise SystemExit(f"Missing setting: {name}")
     store = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
     done = 0
-    for row in store.list_sails("garmin_id,name,track_path"):
+    for row in store.list_sails("garmin_id,name,track_path,max_speed_kn"):
         path = row.get("track_path")
         raw = path and store.download("tracks", path)
         if not raw:
             continue
         doc = json.loads(raw)
+        fix_max_speed(store, row, doc)
         if doc.get("weather") and not redo_all:
             continue
         points = points_from_track(doc)

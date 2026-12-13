@@ -1,6 +1,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
+import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -279,7 +280,8 @@ async function showSail(id) {
   try {
     const track = await loadTrack(sail);
     const points = track.points; // [seconds, lat, lon, knots, heading]
-    const maxKn = Math.max(...points.map((p) => p[3] ?? 0)) || 1;
+    // Max = best 5 s average (same as the speed timeline), not a 1 s GPS spike.
+    const maxKn = Math.max(...timelineSpeeds(points, 5)) || 1;
     $("sail-stats").innerHTML = [
       ["Time", fmtDuration(sail.duration_s)],
       ["Distance", fmtNm(sail.distance_m)],

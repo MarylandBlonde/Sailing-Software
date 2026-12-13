@@ -111,11 +111,17 @@ function render(root, points, map) {
     // the points into 2 px columns, and join them with gentle curves. The
     // axis scale and the readout still use the 5 s speeds.
     const drawWindow = Math.max(SMOOTH_S, (totalS / pw) * 1.5);
-    lineVals = drawWindow > SMOOTH_S ? smoothSpeeds(points, drawWindow) : vals;
+    lineVals = drawWindow > SMOOTH_S ? smoothSpeeds(points, drawWindow) : vals.slice();
+    // The top speed (best 5 s, the app's Max) must show on the line, so pin
+    // the line to it there instead of letting the extra averaging shave it off.
+    let maxIdx = 0;
+    for (let i = 1; i < vals.length; i++) if (vals[i] > vals[maxIdx]) maxIdx = i;
+    lineVals[maxIdx] = vals[maxIdx];
+    let pin = null;
     ctx.strokeStyle = css("--tl-line"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
     ctx.beginPath();
     let run = [], col = null, sx = 0, sy = 0, n = 0;
-    const flushCol = () => { if (n) run.push([sx / n, sy / n]); sx = sy = n = 0; };
+    const flushCol = () => { if (pin) run.push(pin); else if (n) run.push([sx / n, sy / n]); sx = sy = n = 0; pin = null; };
     const strokeRun = () => {
       flushCol();
       if (!run.length) return;
@@ -133,9 +139,21 @@ function render(root, points, map) {
       const px = x(points[i][0]), c = Math.floor((px - PAD.l) / 2);
       if (c !== col) { flushCol(); col = c; }
       sx += px; sy += y(lineVals[i]); n++;
+      if (i === maxIdx) pin = [px, y(vals[i])];
     }
     strokeRun();
     ctx.stroke();
+
+    // Mark the top speed so it's easy to find.
+    if (vals[maxIdx] > 0) {
+      const mx = x(points[maxIdx][0]), my = y(vals[maxIdx]);
+      ctx.fillStyle = css("--tl-line"); ctx.strokeStyle = css("--tl-surface"); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(mx, my, 3, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = css("--tl-text2"); ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "bottom";
+      const label = `max ${vals[maxIdx].toFixed(1)}`, lw = ctx.measureText(label).width;
+      ctx.textAlign = "center";
+      ctx.fillText(label, Math.min(w - PAD.r - lw / 2, Math.max(PAD.l + lw / 2, mx)), Math.max(my - 4, 11));
+    }
 
     if (hover !== null) {
       const px = x(points[hover][0]), py = y(lineVals[hover]);
