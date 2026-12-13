@@ -349,7 +349,7 @@ async function renderOverview(sails) {
 // the live map is thrown away. Scrolling then just shows pictures (nothing
 // reloads), and only one WebGL map exists at a time. Pictures are kept for
 // this browser tab (sessionStorage), so coming back later is instant too.
-const SNAP_KEY = "sails.snap.v5."; // v5: drops blank pictures saved before the map had drawn (v4 kept them)
+const SNAP_KEY = "sails.snap.v6."; // v6: smoothed track line (v5 dropped blank pictures)
 const snapQueue = [];
 let snapping = false;
 
@@ -383,6 +383,38 @@ function showPicture(el, url, line) {
     kids.push(svg);
   }
   el.replaceChildren(...kids);
+}
+
+// Turns screen points into a smooth SVG path: each point is averaged with its
+// neighbours (about 9 seconds of track), points closer than ~1.5 px are merged,
+// and the corners are rounded with curves through the midpoints.
+function smoothPath(segments) {
+  const R = 4; // neighbours on each side to average with
+  let d = "";
+  for (const pts of segments) {
+    if (!pts.length) continue;
+    const avg = pts.map((_, i) => {
+      let x = 0, y = 0, n = 0;
+      for (let j = Math.max(0, i - R); j <= Math.min(pts.length - 1, i + R); j++) { x += pts[j].x; y += pts[j].y; n++; }
+      return { x: x / n, y: y / n };
+    });
+    avg[0] = pts[0]; avg[avg.length - 1] = pts[pts.length - 1]; // keep the real start and end
+    const kept = [avg[0]];
+    for (let i = 1; i < avg.length - 1; i++) {
+      const l = kept[kept.length - 1];
+      if (Math.hypot(avg[i].x - l.x, avg[i].y - l.y) >= 1.5) kept.push(avg[i]);
+    }
+    if (avg.length > 1) kept.push(avg[avg.length - 1]);
+    const f = (v) => v.toFixed(1);
+    d += `M${f(kept[0].x)} ${f(kept[0].y)}`;
+    if (kept.length === 2) d += `L${f(kept[1].x)} ${f(kept[1].y)}`;
+    for (let i = 1; i < kept.length - 1; i++) {
+      const p = kept[i], q = kept[i + 1];
+      const end = i === kept.length - 2 ? q : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+      d += `Q${f(p.x)} ${f(p.y)} ${f(end.x)} ${f(end.y)}`;
+    }
+  }
+  return d;
 }
 
 function queueCardMap(s, el) {
@@ -499,18 +531,9 @@ async function drawCardMap(s, el) {
     const g = c.getContext("2d");
     g.fillStyle = "#f2f3f5"; g.fillRect(0, 0, c.width, c.height);
     g.drawImage(src, 0, 0, c.width, c.height);
-    // The track as an SVG path in this box's CSS pixels (points closer than
-    // half a pixel are skipped, which keeps it small).
-    let d = "";
-    for (const seg of segs) {
-      let last = null;
-      seg.forEach((ll, i) => {
-        const p = map.latLngToContainerPoint(ll);
-        if (i && last && Math.abs(p.x - last.x) < 0.5 && Math.abs(p.y - last.y) < 0.5 && i < seg.length - 1) return;
-        d += `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-        last = p;
-      });
-    }
+    // The track as an SVG path in this box's CSS pixels, smoothed so the
+    // watch's small GPS wobbles don't look like jagged pixel steps.
+    const d = smoothPath(segs.map((seg) => seg.map((ll) => map.latLngToContainerPoint(ll))));
     const svgLine = { w, h, d };
     const url = c.toDataURL("image/jpeg", 0.88);
     if (url.length < 200) throw new Error("picture came out empty"); // "data:," = nothing drawn
