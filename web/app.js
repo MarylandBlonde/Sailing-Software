@@ -1,5 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -9,6 +10,7 @@ let map = null;
 let trackLayer = null;
 let sailsCache = null;
 let trackBounds = null;
+let trackCenter = null;
 
 // Speed colours: a smooth blue -> teal -> green -> yellow -> red scale,
 // relative to this sail's top speed.
@@ -129,51 +131,32 @@ async function loadTrack(sail) {
   return res.json();
 }
 
-// Settings, saved on this phone.
-
-const DEFAULTS = { basemap: "street" };
-function getSetting(key) {
-  try { return localStorage.getItem(`sails.${key}`) || DEFAULTS[key]; } catch { return DEFAULTS[key]; }
-}
-function saveSetting(key, value) {
-  try { localStorage.setItem(`sails.${key}`, value); } catch { /* private mode: keep for this visit only */ }
-}
+// Settings page (choices are saved on this phone by basemap.js).
 
 function showSettings() {
   show("settings-view", "Settings");
-  for (const r of document.querySelectorAll('input[name="basemap"]')) {
-    r.checked = r.value === getSetting("basemap");
-    r.onchange = () => saveSetting("basemap", r.value);
+  for (const r of document.querySelectorAll('input[name="source"]')) {
+    r.checked = r.value === getSetting("source");
+    r.onchange = () => saveSetting("source", r.value);
   }
+  const marks = $("seamarks-setting");
+  marks.checked = getSetting("seamarks") === "on";
+  marks.onchange = () => saveSetting("seamarks", marks.checked ? "on" : "off");
 }
 
-// Map backgrounds. Both stretch their closest tiles so you can zoom past
-// what the source draws (down to level 22) on tacks and gybes.
-const BASEMAPS = {
-  street: () => L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap",
-    maxNativeZoom: 19,
-    maxZoom: 22,
-  }),
-  // NOAA Chart Display Service: official charts drawn from NOAA's electronic
-  // charts, updated weekly. Its tile levels start at web-map zoom 2, hence
-  // the offset.
-  nautical: () => L.tileLayer("https://gis.charttools.noaa.gov/arcgis/rest/services/MarineChart_Services/NOAACharts/MapServer/tile/{z}/{y}/{x}", {
-    attribution: "NOAA chart, not for navigation",
-    zoomOffset: -2,
-    minZoom: 2,
-    maxNativeZoom: 18,
-    maxZoom: 22,
-  }),
-};
-let basemap = null, basemapName = null;
-function setBasemap(name) {
-  if (!BASEMAPS[name]) name = DEFAULTS.basemap;
-  if (name === basemapName) return;
-  if (basemap) basemap.remove();
-  basemap = BASEMAPS[name]().addTo(map);
-  basemapName = name;
+// Satellite button: swaps the drawn map for satellite photos and back.
+function updateSatButton() {
+  const on = getSetting("satellite") === "on";
+  $("sat-btn").setAttribute("aria-pressed", on);
+  $("sat-btn").setAttribute("aria-label", on ? "Show map" : "Show satellite");
+  $("sat-btn").classList.toggle("on", on);
 }
+$("sat-btn").onclick = () => {
+  saveSetting("satellite", getSetting("satellite") === "on" ? "off" : "on");
+  updateSatButton();
+  if (map) applyBasemap(map, trackCenter);
+};
+updateSatButton();
 
 function drawTrack(points, maxKn) {
   if (!map) {
@@ -182,7 +165,9 @@ function drawTrack(points, maxKn) {
     // OpenStreetMap's licence needs its credit on the map; the "Leaflet" part doesn't.
     map.attributionControl.setPrefix(false);
   }
-  setBasemap(getSetting("basemap"));
+  const lats = points.map((p) => p[1]), lons = points.map((p) => p[2]);
+  trackCenter = [(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lons) + Math.max(...lons)) / 2];
+  applyBasemap(map, trackCenter);
   if (trackLayer) trackLayer.remove();
   trackLayer = L.layerGroup().addTo(map);
 

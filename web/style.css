@@ -48,6 +48,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .setting-option input { width: 20px; height: 20px; margin: 0; accent-color: var(--navy); flex: none; }
 .setting-option span { display: grid; gap: 2px; }
 .setting-option small { color: var(--muted); font-size: 13px; }
+.setting-note { font-size: 13px; color: var(--muted); margin: 8px 4px 0; }
 .setting-option.danger { color: #b3261e; font-weight: 600; justify-content: center; }
 .setting-option:active { background: #e8eef3; }
 
@@ -55,6 +56,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 #sail-view { position: relative; overflow: hidden; }
 #map { position: absolute; inset: 0; background: #cfe3ee; }
 .leaflet-bottom { bottom: calc(var(--handle-h) + env(safe-area-inset-bottom)); }
+.leaflet-bottom.leaflet-right { right: 60px; } /* keep the credit clear of the satellite button */
 .leaflet-control-attribution { font-size: 9px; opacity: .7; background: transparent !important; }
 .leaflet-control-attribution a { color: inherit; }
 :root { --handle-h: 30px; --shadow: 0 2px 8px rgba(11,61,92,.22); }
@@ -94,6 +96,8 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   transition: transform .25s ease;
 }
 .sheet.open { transform: translateY(0); }
+.sat-btn { top: auto; left: auto; bottom: calc(100% + 12px); right: 12px; width: 40px; height: 40px; border-radius: 10px; }
+.sat-btn.on { background: var(--navy); color: #fff; }
 .sheet.dragging { transition: none; }
 .sheet-handle { height: var(--handle-h); display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
 .sheet-handle span { width: 40px; height: 5px; border-radius: 3px; background: #c4cdd6; }
