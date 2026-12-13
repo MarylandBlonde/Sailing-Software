@@ -8,6 +8,9 @@ How it works, in plain terms:
    (60 degrees or more) from the heading 10 seconds earlier. Each of those is a
    "maneuver". We add up the heading change second by second, so we know which
    way the boat turned and by how much, even for turns past 180 degrees.
+   Slow, rounded tacks and gybes (a minute-long swing through dead downwind,
+   say) are too gentle for that check, so we also watch for the heading
+   settling on one side of the wind and then on the other side.
 3. Decide what kind of maneuver it was, using the wind direction:
    - tack: the bow turned through the wind (the boat passed head to wind)
    - gybe: the stern turned through the wind (passed dead downwind)
@@ -33,6 +36,8 @@ MIN_TURN_DEG = 60  # smallest heading change counted as a maneuver
 MERGE_S = 20  # turns closer together than this are one maneuver
 MAX_GAP_S = 3  # a longer gap in the data breaks the track
 MAX_SLOW_S = 15  # a longer slow patch (no usable heading) breaks the track
+CROSS_MARGIN_DEG = 20  # a slow tack/gybe must settle this far either side of the wind
+MAX_CROSS_S = 90  # ...and get from one side to the other within this time
 STOPPED_KN = 0.3  # slower than this the boat has stopped, not just slowed in a tack
 MAX_STOPPED_S = 3  # stopping for longer than this breaks the track
 
@@ -188,6 +193,31 @@ def _apex(points: list[TrackPoint], idx: list[int]) -> int:
     return max(idx, key=offset)
 
 
+def _crossings(points, headings, run, axis):
+    """Slow tacks or gybes: places where the heading swings from one side of
+    `axis` (straight into the wind, or dead downwind) to the other.
+
+    The boat must settle at least CROSS_MARGIN_DEG on each side, so wobbling
+    around dead downwind doesn't count, and the swing must stay on that half
+    of the compass and take no longer than MAX_CROSS_S.
+    Yields (start, end) positions in `run` and the point index where it crossed.
+    """
+    side, last = 0, None  # side settled on (-1/+1) and where it was last seen
+    for j, i in enumerate(run):
+        off = angle_diff(axis, headings[i])
+        if abs(off) >= 90:  # on the other half of the compass: start over
+            side, last = 0, None
+            continue
+        now = 1 if off >= CROSS_MARGIN_DEG else -1 if off <= -CROSS_MARGIN_DEG else 0
+        if now == 0:
+            continue
+        if side == -now and (points[i].time - points[run[last]].time).total_seconds() <= MAX_CROSS_S:
+            # The point between where the heading passed straight through the axis.
+            cross = min(range(last, j + 1), key=lambda k: abs(angle_diff(axis, headings[run[k]])))
+            yield last, j, run[cross]
+        side, last = now, j
+
+
 def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -> list[Maneuver]:
     """Find the tacks, gybes and other big turns in a sail.
 
@@ -200,6 +230,7 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
     maneuvers: list[Maneuver] = []
 
     for run in _runs(points, headings):
+        spans: list[tuple[int, int]] = []  # (first, last) point of each turn found
         times = [points[i].time for i in run]
         # Unwrapped heading: keeps counting past 360 so turns add up correctly.
         unwrapped = [headings[run[0]]]
@@ -242,6 +273,7 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
             turn = unwrapped[a] - unwrapped[b]
             if abs(turn) < MIN_TURN_DEG:
                 continue
+            spans.append((run[b], run[a]))
             whole_turn = list(range(run[b], run[a] + 1))  # slow points included
             i = _apex(points, whole_turn)
             span = [points[j].speed_kn or 0 for j in whole_turn]
@@ -261,4 +293,28 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
                     speed_after_kn=points[run[a]].speed_kn or 0,
                 )
             )
+        if wind_from is not None:
+            for kind, axis in (("tack", wind_from), ("gybe", (wind_from + 180) % 360)):
+                for j0, j1, jx in _crossings(points, headings, run, axis):
+                    if any(first <= jx <= last for first, last in spans):
+                        continue  # already found as a quicker turn
+                    turn = sum(angle_diff(headings[x], headings[y]) for x, y in zip(run[j0:j1], run[j0 + 1 : j1 + 1]))
+                    whole_turn = range(run[j0], run[j1] + 1)
+                    spans.append((run[j0], run[j1]))
+                    maneuvers.append(
+                        Maneuver(
+                            kind=kind,
+                            time=points[jx].time,
+                            index=jx,
+                            lat=points[jx].lat,
+                            lon=points[jx].lon,
+                            heading_before=headings[run[j0]] % 360,
+                            heading_after=headings[run[j1]] % 360,
+                            turn_deg=turn,
+                            speed_before_kn=points[run[j0]].speed_kn or 0,
+                            min_speed_kn=min(points[x].speed_kn or 0 for x in whole_turn),
+                            speed_after_kn=points[run[j1]].speed_kn or 0,
+                        )
+                    )
+    maneuvers.sort(key=lambda m: m.index)
     return maneuvers

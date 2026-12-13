@@ -73,7 +73,7 @@ def test_finds_the_big_turns_in_the_sample_sail():
     found = detect_maneuvers(sail.points)
     assert 4 <= len(found) <= 8
     for m in found:
-        assert abs(m.turn_deg) >= 60
+        assert abs(m.turn_deg) >= 40  # slow tacks/gybes swing at least 20 degrees past the wind
         assert m.kind in ("tack", "gybe", "turn", "spin")
     # The turn back west just before 21:54 swings through north.
     big = max(found, key=lambda m: abs(m.turn_deg))
@@ -113,3 +113,23 @@ def test_light_air_tack_where_the_boat_nearly_stops():
     assert m.kind == "tack"
     assert 61 <= m.index <= 67
     assert m.min_speed_kn == 0.5
+
+
+def test_slow_rounded_gybes():
+    # Wind from the north. Heading 120, then a slow 2 degrees/second turn
+    # through dead downwind (180) to 240, then back the same way. Each turn
+    # takes a minute, too gentle for the quick-turn check, but both are gybes.
+    from sailing.fit_reader import _fill_headings
+
+    headings = [120] * 60 + [120 + 2 * k for k in range(1, 61)] + [240] * 60 + [240 - 2 * k for k in range(1, 61)] + [120] * 60
+    lat, lon, points = 38.96, -76.47, []
+    for i, h in enumerate(headings):
+        points.append(TrackPoint(time=START + timedelta(seconds=i), lat=lat, lon=lon, speed_kn=3.0))
+        metres = 3.0 * 1852 / 3600
+        lat += metres * math.cos(math.radians(h)) / 111_320
+        lon += metres * math.sin(math.radians(h)) / (111_320 * math.cos(math.radians(lat)))
+    _fill_headings(points)
+    found = detect_maneuvers(points, wind_from=0)
+    assert [m.kind for m in found] == ["gybe", "gybe"]
+    # Marked where the heading passes 180: seconds 90 and 210 (heading looks 3 s ahead).
+    assert 85 <= found[0].index <= 92 and 205 <= found[1].index <= 212
