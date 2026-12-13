@@ -143,7 +143,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* ---------- v2 desktop dashboard ---------- */
 #dash-view { overflow-y: auto; background: #f7f7f8; }
-.dash { width: 100%; max-width: 1400px; margin: 0 auto; padding: 24px 32px 48px; }
+.dash { width: 100%; max-width: 1800px; margin: 0 auto; padding: 24px 32px 48px; }
 .dash-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .dash-head h2 { flex: 1; margin: 0; font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
 .chips { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -180,15 +180,16 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* Activity calendar: one column per week, one row per weekday */
 .calendar {
-  display: grid; gap: 4px;
-  grid-template-columns: 18px repeat(var(--weeks), minmax(0, 1fr));
-  max-width: calc(18px + var(--weeks) * 32px);
-  grid-template-rows: 18px repeat(7, auto);
+  display: grid; gap: var(--gap, 4px);
+  grid-template-columns: 18px repeat(var(--weeks), var(--cell, 16px));
+  grid-template-rows: 18px repeat(7, var(--cell, 16px));
 }
-.cal-month { grid-row: 1; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.cal-day { grid-column: 1; font-size: 11px; color: var(--muted); display: flex; align-items: center; }
+.cal-month { grid-row: 1; font-size: 12px; color: var(--muted); white-space: nowrap; align-self: end; line-height: 1; }
+.cal-day { grid-column: 1; font-size: 11px; color: var(--muted); display: flex; align-items: center; line-height: 1; }
 .cal-cell {
-  aspect-ratio: 1; width: 100%; padding: 0; border: 0; border-radius: 4px; background: #e8e9ec;
+  -webkit-appearance: none; appearance: none; display: block;
+  width: var(--cell, 16px); height: var(--cell, 16px); min-width: 0; min-height: 0; margin: 0; padding: 0;
+  border: 0; border-radius: calc(var(--cell, 16px) * .2); background: #e6e6e6;
   transition: transform .16s cubic-bezier(.3,.7,.4,1.4), box-shadow .16s ease, background-color .16s ease;
   cursor: default; position: relative;
 }

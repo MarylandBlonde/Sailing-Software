@@ -250,6 +250,7 @@ function renderCalendar(sails) {
     }
   }
   cal.innerHTML = cells.join("");
+  sizeCalendar();
 
   for (const el of cal.querySelectorAll(".cal-cell")) {
     const day = byDay.get(el.dataset.day);
@@ -265,6 +266,22 @@ function renderCalendar(sails) {
     if (day) el.addEventListener("click", () => { hideHover(); ctx.open(day[0]); });
   }
 }
+
+// Square size: as big as fits the card's width (between 9 and 26 px), so
+// squares stay square whether the season is 6 months or a whole year.
+function sizeCalendar() {
+  const cal = $("calendar");
+  const weeks = +cal.style.getPropertyValue("--weeks") || 1;
+  const width = cal.clientWidth;
+  if (!width) return;
+  const per = (width - 22) / weeks;            // room for one square plus its gap
+  const gap = Math.max(2, Math.min(6, Math.round(per * 0.22)));
+  const cell = Math.max(8, Math.min(26, Math.floor(per - gap)));
+  cal.style.setProperty("--gap", `${gap}px`);
+  cal.style.setProperty("--cell", `${cell}px`);
+}
+if ("ResizeObserver" in window) new ResizeObserver(sizeCalendar).observe(document.getElementById("calendar"));
+window.addEventListener("resize", sizeCalendar);
 
 // ---------- overview map ----------
 
