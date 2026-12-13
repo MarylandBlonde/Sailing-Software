@@ -9,6 +9,7 @@ watch does not record one.
 
 from __future__ import annotations
 
+import io
 import math
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -98,13 +99,14 @@ def _fill_headings(points: list[TrackPoint], lookahead: int = 3) -> None:
         p.heading_deg = bearing_deg(p.lat, p.lon, q.lat, q.lon)
 
 
-def read_sail(path: str | Path) -> Sail:
-    """Read a .FIT file and return its track and summary."""
+def read_sail(source: str | Path | bytes) -> Sail:
+    """Read a .FIT file (a path, or the file's bytes) and return its track and summary."""
     session: dict = {}
     activity_name = device = None
     points: list[TrackPoint] = []
 
-    with fitdecode.FitReader(str(path)) as reader:
+    fit_input = io.BytesIO(source) if isinstance(source, bytes) else str(source)
+    with fitdecode.FitReader(fit_input) as reader:
         for frame in reader:
             if not isinstance(frame, fitdecode.FitDataMessage):
                 continue
