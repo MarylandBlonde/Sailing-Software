@@ -153,7 +153,7 @@ function smooth(windowS) {{
     const t = pts[i][3];
     while (hi < pts.length && pts[hi][3] <= t + half) sum += pts[hi++][2];
     while (pts[lo][3] < t - half) sum -= pts[lo++][2];
-    out[i] = sum / (hi - lo);
+    out[i] = Math.max(0, sum / (hi - lo));  // running sums can drift a hair below 0, which shows as "-0.0"
   }}
   return out;
 }}

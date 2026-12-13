@@ -36,7 +36,7 @@ export function smoothSpeeds(points, windowS = 10) {
       if (points[lo][3] != null) { sum -= points[lo][3]; n--; }
       lo++;
     }
-    out[i] = n ? sum / n : 0;
+    out[i] = n ? Math.max(0, sum / n) : 0;  // running sums can drift a hair below 0, which shows as "-0.0"
   }
   return out;
 }

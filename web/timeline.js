@@ -29,7 +29,7 @@ export function smoothSpeeds(points, windowS) {
     const t = points[i][0];
     while (hi < points.length && points[hi][0] <= t + half) sum += kn[hi++];
     while (points[lo][0] < t - half) sum -= kn[lo++];
-    out[i] = sum / (hi - lo);
+    out[i] = Math.max(0, sum / (hi - lo));  // running sums can drift a hair below 0, which shows as "-0.0"
   }
   return out;
 }
