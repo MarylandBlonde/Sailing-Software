@@ -314,12 +314,14 @@ function onCardsVisible(entries) {
 async function mountCardMap(s, el) {
   const id = String(s.garmin_id);
   if (cardMaps.has(id)) return;
-  const map = L.map(el, { zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25 });
+  // A still picture of the sail: no dragging or zooming; clicking anywhere on the card opens it.
+  const map = L.map(el, {
+    zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25,
+    dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
+  });
   cardMaps.set(id, { map, el });
   if (s.south != null) map.fitBounds([[s.south, s.west], [s.north, s.east]], { padding: [18, 18] });
   else map.setView([39, -76.4], 10);
-  // A click opens the sail; a drag just moves the map (Leaflet skips the click after a drag).
-  map.on("click", () => ctx.open(s));
   lightLayer().then((l) => { if (cardMaps.get(id)?.map === map) l.addTo(map); });
   try {
     const t = await track(s);
@@ -365,7 +367,7 @@ function renderSessions(sails) {
   }).join("");
   for (const card of box.querySelectorAll(".sess-card")) {
     const s = sails.find((x) => String(x.garmin_id) === card.dataset.id);
-    card.querySelector(".sess-info").addEventListener("click", () => ctx.open(s));
+    card.addEventListener("click", () => ctx.open(s));
     card.addEventListener("keydown", (e) => { if (e.key === "Enter") ctx.open(s); });
     if (io) io.observe(card); else mountCardMap(s, card.querySelector(".sess-map"));
   }

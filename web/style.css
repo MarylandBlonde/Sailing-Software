@@ -55,8 +55,8 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 /* Sail view: full-screen map with floating controls and a pull-up panel */
 #sail-view { position: relative; overflow: hidden; }
 #map { position: absolute; inset: 0; background: #cfe3ee; }
-.leaflet-bottom { bottom: var(--peek-h, var(--handle-h)); }
-.leaflet-bottom.leaflet-right { right: 60px; } /* keep the credit clear of the satellite button */
+#map .leaflet-bottom { bottom: var(--peek-h, var(--handle-h)); }
+#map .leaflet-bottom.leaflet-right { right: 60px; } /* keep the credit clear of the satellite button */
 .leaflet-control-attribution { font-size: 9px; opacity: .7; background: transparent !important; }
 .leaflet-control-attribution a { color: inherit; }
 :root { --handle-h: 30px; --shadow: 0 2px 8px rgba(11,61,92,.22); }
@@ -247,8 +247,10 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   box-shadow: 0 10px 24px rgba(16,24,40,.14), 0 0 0 1px rgba(16,24,40,.05);
 }
 .sess-map { height: 200px; background: #e9ebee; cursor: pointer; }
-.sess-map .leaflet-grab { cursor: pointer; }
-.sess-map .leaflet-dragging .leaflet-grab { cursor: grabbing; }
+.sess-map, .sess-map * { cursor: pointer !important; }
+#overview-map .leaflet-control-attribution { font-size: 10px; padding: 2px 8px; border-radius: 8px 0 0 0; background: rgba(255,255,255,.75) !important; opacity: 1; }
+.map-credit { margin: 22px 0 0; font-size: 11px; color: var(--muted); text-align: center; }
+.map-credit a { color: inherit; }
 .sess-card:hover .sess-map { filter: brightness(.97); }
 .sess-info { padding: 14px 18px 16px; }
 .sess-title { font-size: 20px; font-weight: 700; }
