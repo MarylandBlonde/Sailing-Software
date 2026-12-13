@@ -175,7 +175,9 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .hours-chart { width: 100%; height: 64px; display: block; margin-top: 6px; }
 .hours-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 2px; }
 
-/* Activity calendar: one column per week, one row per weekday */
+/* Activity calendar: one column per week, one row per weekday.
+   On a phone there's one of these per three months, stacked. */
+.cal-wrap { display: flex; flex-direction: column; gap: 14px; }
 .calendar {
   display: grid; gap: var(--gap, 4px);
   grid-template-columns: 18px repeat(var(--weeks), var(--cell, 16px));
@@ -348,7 +350,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .stat-hours { padding-left: 16px; }
   .stat-v { font-size: 26px; }
   .hours-chart { height: 52px; }
-  .cal-card { padding: 14px 16px 16px; overflow-x: auto; }
+  .cal-card { padding: 14px 16px 16px; }
   .cal-card h3 { font-size: 16px; margin-bottom: 10px; }
   .map-card { min-height: 0; height: 300px; }
   #overview-map .leaflet-control-zoom { display: none; } /* pinch to zoom */

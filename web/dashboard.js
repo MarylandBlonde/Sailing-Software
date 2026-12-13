@@ -226,26 +226,32 @@ function renderStats(sails) {
 
 // ---------- activity calendar ----------
 
-function renderCalendar(sails) {
-  const byDay = new Map();
-  for (const s of [...sails].sort((a, b) => startOf(a) - startOf(b))) {
-    const k = ymd(startOf(s));
-    if (!byDay.has(k)) byDay.set(k, []);
-    byDay.get(k).push(s);
-  }
-  const first = new Date(season.start);
-  const gridStart = new Date(first.getFullYear(), first.getMonth(), first.getDate() - first.getDay()); // the Sunday before
-  const last = season.end;
-  const weeks = Math.ceil(((last - gridStart) / 864e5 + 1) / 7);
+// On a phone the calendar is split into rows of three months (Jul-Sep,
+// Oct-Dec ...), so each day square is big enough to tap. A desktop shows the
+// whole season in one row.
+const phone = window.matchMedia("(max-width: 899px)");
+let calSails = [];
 
-  const cal = $("calendar");
-  cal.style.setProperty("--weeks", weeks);
+function calendarBlocks() {
+  const first = season.start, last = season.end;
+  if (!phone.matches) return [[first, last]];
+  const blocks = [];
+  for (let m = first.getMonth(); m <= last.getMonth() + (last.getFullYear() - first.getFullYear()) * 12; m += 3) {
+    const from = new Date(first.getFullYear(), m, 1);
+    const to = new Date(first.getFullYear(), m + 3, 0);
+    blocks.push([from < first ? first : from, to > last ? last : to]);
+  }
+  return blocks;
+}
+
+function calendarGrid(first, last, byDay) {
+  const gridStart = new Date(first.getFullYear(), first.getMonth(), first.getDate() - first.getDay()); // the Sunday before
+  const weeks = Math.ceil(((last - gridStart) / 864e5 + 1) / 7);
   const cells = [];
   // Month names across the top, over the week each month starts in.
-  for (let m = first.getMonth(); m <= last.getMonth(); m++) {
-    const d1 = new Date(first.getFullYear(), m, 1);
-    const col = Math.floor((d1 - gridStart) / 864e5 / 7) + 2;
-    cells.push(`<span class="cal-month" style="grid-column:${col} / span 4">${MONTHS[m]}</span>`);
+  for (let d1 = new Date(first.getFullYear(), first.getMonth(), 1); d1 <= last; d1 = new Date(d1.getFullYear(), d1.getMonth() + 1, 1)) {
+    const col = Math.max(0, Math.floor((d1 - gridStart) / 864e5 / 7)) + 2;
+    cells.push(`<span class="cal-month" style="grid-column:${col} / span 4">${MONTHS[d1.getMonth()]}</span>`);
   }
   ["S", "M", "T", "W", "T", "F", "S"].forEach((l, i) => cells.push(`<span class="cal-day" style="grid-row:${i + 2}">${l}</span>`));
   for (let w = 0; w < weeks; w++) {
@@ -257,7 +263,19 @@ function renderCalendar(sails) {
       cells.push(`<button class="cal-cell${sailed ? " sailed" : ""}" style="grid-column:${w + 2};grid-row:${dow + 2}" data-day="${k}"${sailed ? "" : ' tabindex="-1"'} aria-label="${esc(shortDate(d))}${sailed ? ", sailed" : ""}"></button>`);
     }
   }
-  cal.innerHTML = cells.join("");
+  return `<div class="calendar" style="--weeks:${weeks}">${cells.join("")}</div>`;
+}
+
+function renderCalendar(sails) {
+  calSails = sails;
+  const byDay = new Map();
+  for (const s of [...sails].sort((a, b) => startOf(a) - startOf(b))) {
+    const k = ymd(startOf(s));
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k).push(s);
+  }
+  const cal = $("calendar");
+  cal.innerHTML = calendarBlocks().map(([a, b]) => calendarGrid(a, b, byDay)).join("");
   sizeCalendar();
 
   for (const el of cal.querySelectorAll(".cal-cell")) {
@@ -274,14 +292,16 @@ function renderCalendar(sails) {
     if (day) el.addEventListener("click", () => { hideHover(); ctx.open(day[0]); });
   }
 }
+phone.addEventListener("change", () => { if (season) renderCalendar(calSails); });
 
-// Square size: as big as fits the card's width (between 9 and 26 px), so
-// squares stay square whether the season is 6 months or a whole year.
+// Square size: as big as fits the card's width (up to 26 px), so squares
+// stay square whatever the season. Every row uses the same size, set by the
+// widest one.
 function sizeCalendar() {
   const cal = $("calendar");
-  const weeks = +cal.style.getPropertyValue("--weeks") || 1;
   const width = cal.clientWidth;
   if (!width) return;
+  const weeks = Math.max(1, ...[...cal.querySelectorAll(".calendar")].map((g) => +g.style.getPropertyValue("--weeks") || 1));
   const per = (width - 22) / weeks;            // room for one square plus its gap
   const gap = Math.max(2, Math.min(6, Math.round(per * 0.22)));
   const cell = Math.max(8, Math.min(26, Math.floor(per - gap)));
