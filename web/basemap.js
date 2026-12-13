@@ -2,16 +2,16 @@
 // this phone (localStorage).
 //
 //   source    "clean"    OpenFreeMap vector map: sharp at any zoom, almost no
-//                        land labels (worldwide, the default)
-//             "street"   OpenStreetMap with all its labels (worldwide)
+//                        land labels (worldwide)
+//             "street"   OpenStreetMap with all its labels (worldwide, the default)
 //             "nautical" NOAA chart with depths and buoys (US waters; outside
 //                        them the clean map is used)
 //   seamarks  "on"/"off" OpenSeaMap buoys, channel markers and lights on top
-//                        (worldwide)
+//                        (worldwide; off by default)
 //   satellite "on"/"off" the satellite button on the map; swaps the source for
 //                        Esri satellite photos
 
-const DEFAULTS = { source: "clean", seamarks: "on", satellite: "off" };
+const DEFAULTS = { source: "street", seamarks: "off", satellite: "off" };
 
 export function getSetting(key) {
   try { return localStorage.getItem(`sails.${key}`) || DEFAULTS[key]; } catch { return DEFAULTS[key]; }
