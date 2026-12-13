@@ -1,6 +1,6 @@
 // Keeps the app shell available offline and makes the app installable.
 // Data (sails, tracks, map tiles) always comes from the network.
-const CACHE = "sails-shell-v23";
+const CACHE = "sails-shell-v24";
 const SHELL = ["./", "index.html", "style.css", "app.js", "timeline.js", "weather.js", "basemap.js", "dashboard.js", "edits.js", "config.js", "manifest.webmanifest", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
