@@ -1,6 +1,6 @@
 """Draw a sail on a map as a standalone HTML file you can open in a browser.
 
-Usage:  python scripts/preview_map.py path/to/activity.fit [output.html]
+Usage:  python scripts/preview_map.py path/to/activity.fit [output.html] [--wind-from DEG]
 
 The track is coloured by speed: blue is slow, red is fast, blending smoothly
 in between. Under the map is a
@@ -8,13 +8,25 @@ timeline of speed over ground (SOG) for the whole sail. Hover or drag on it to
 see the speed at that moment and where the boat was on the map (a small
 boat icon pointing the way it was heading). The settings
 above the timeline switch units (knots, mph, km/h) and smoothing.
+
+Tacks, gybes and other big turns are marked with dots you can hover over. Pass
+--wind-from with the direction the wind blew from (0 = north, 90 = east) if you
+know it; otherwise it is guessed from the track.
 """
 
+import argparse
 import json
-import sys
 from pathlib import Path
 
 from sailing import read_sail
+from sailing.maneuvers import detect_maneuvers, estimate_wind_from
+
+MANEUVER_STYLE = {
+    "tack": ("#e6007e", "Tack"),
+    "gybe": ("#ff8c00", "Gybe"),
+    "turn": ("#555555", "Turn"),
+    "spin": ("#7b00d4", "Full circle"),
+}
 
 TEMPLATE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>{title}</title>
@@ -39,6 +51,8 @@ border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}}
 #tl-readout{{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--text2);min-height:1.2em}}
 #tl-wrap{{position:relative;height:130px;touch-action:none;cursor:crosshair}}
 #tl-canvas{{width:100%;height:100%;display:block}}
+.dot{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}}
+.wind{{display:inline-block;font-size:18px;line-height:14px}}
 </style></head>
 <body><div id="map"></div><div id="info">{info}</div>
 <div id="timeline">
@@ -59,6 +73,7 @@ border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}}
 // Each point: [lat, lon, speed in knots, seconds since start, heading in degrees or null]
 const pts = {points};
 const startMs = {start_ms};
+const maneuvers = {maneuvers};
 
 // ---- Map ----
 const map = L.map('map');
@@ -90,6 +105,10 @@ function drawTrack(kn) {{
       run = [pts[i].slice(0,2)]; b = nb;
     }}
   }}
+}}
+for (const m of maneuvers) {{
+  L.circleMarker([m.lat, m.lon], {{radius:8, color:'#fff', weight:2, fillColor:m.color, fillOpacity:1}})
+    .bindTooltip(m.label).addTo(map);
 }}
 L.circleMarker(pts[0].slice(0,2), {{radius:6, color:'green'}}).bindTooltip('Start').addTo(map);
 L.circleMarker(pts[pts.length-1].slice(0,2), {{radius:6, color:'black'}}).bindTooltip('Finish').addTo(map);
@@ -245,8 +264,13 @@ update();
 </script></body></html>"""
 
 
-def build_html(fit_path: Path) -> str:
-    """Return the map + speed timeline page for one .FIT file."""
+def compass(deg: float) -> str:
+    names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    return names[round(deg / 45) % 8]
+
+
+def _build(fit_path: Path, wind_from: float | None = None):
+    """Return (page HTML, detected maneuvers) for one .FIT file."""
     sail = read_sail(fit_path)
     t0 = sail.points[0].time
     pts = [
@@ -259,26 +283,81 @@ def build_html(fit_path: Path) -> str:
         ]
         for p in sail.points
     ]
+
+    wind_note = "from you"
+    if wind_from is None:
+        wind_from = estimate_wind_from(sail.points)
+        wind_note = "guessed from track"
+    maneuvers = detect_maneuvers(sail.points, wind_from=wind_from)
+    marks = []
+    for m in maneuvers:
+        color, name = MANEUVER_STYLE[m.kind]
+        side = "right" if m.turn_deg > 0 else "left"
+        marks.append(
+            {
+                "lat": round(m.lat, 6),
+                "lon": round(m.lon, 6),
+                "color": color,
+                "label": (
+                    f"<b>{name}</b> at {m.time:%H:%M:%S}<br>"
+                    f"{m.heading_before:.0f}&deg; &rarr; {m.heading_after:.0f}&deg; "
+                    f"({abs(m.turn_deg):.0f}&deg; to the {side})<br>"
+                    f"speed {m.speed_before_kn:.1f} &rarr; {m.min_speed_kn:.1f} &rarr; {m.speed_after_kn:.1f} kn"
+                ),
+            }
+        )
+
+    counts = {k: sum(m.kind == k for m in maneuvers) for k in MANEUVER_STYLE}
+    legend = " &nbsp;".join(
+        f'<span class="dot" style="background:{color}"></span>{counts[k]} {name.lower()}{"s" if counts[k] != 1 and k != "spin" else ""}'
+        for k, (color, name) in MANEUVER_STYLE.items()
+        if counts[k] or k in ("tack", "gybe")
+    )
+    if wind_from is None:
+        wind = "Wind: unknown"
+    else:
+        # The arrow points the way the wind blows (opposite to where it comes from).
+        wind = (
+            f'Wind from {compass(wind_from)} ({wind_from:.0f}&deg;, {wind_note}) '
+            f'<span class="wind" style="transform:rotate({wind_from + 90:.0f}deg)">&#10140;</span>'
+        )
+
     minutes = (sail.duration_s or 0) / 60
     info = (
         f"<b>{sail.activity_name or 'Sail'}</b> {sail.start_time:%Y-%m-%d}<br>"
         f"{minutes:.0f} min · {(sail.distance_m or 0) / 1852:.2f} nm<br>"
-        f"avg {sail.avg_speed_kn or 0:.1f} kn · max {sail.max_speed_kn or 0:.1f} kn"
+        f"avg {sail.avg_speed_kn or 0:.1f} kn · max {sail.max_speed_kn or 0:.1f} kn<br>"
+        f"{wind}<br>{legend}"
     )
-    return TEMPLATE.format(
+    html = TEMPLATE.format(
         title=f"{sail.activity_name} {sail.start_time:%Y-%m-%d}",
         info=info,
         points=json.dumps(pts),
         start_ms=int(t0.timestamp() * 1000),
+        maneuvers=json.dumps(marks),
     )
+    return html, maneuvers
+
+
+def build_html(fit_path: Path, wind_from: float | None = None) -> str:
+    """Return the map + speed timeline page for one .FIT file."""
+    return _build(fit_path, wind_from)[0]
 
 
 def main() -> None:
-    fit_path = Path(sys.argv[1])
-    out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("output") / f"{fit_path.stem}.html"
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("fit_path", type=Path)
+    parser.add_argument("out", type=Path, nargs="?")
+    parser.add_argument("--wind-from", type=float, help="wind direction in degrees, if known")
+    args = parser.parse_args()
+
+    out = args.out or Path("output") / f"{args.fit_path.stem}.html"
+    html, maneuvers = _build(args.fit_path, args.wind_from)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(build_html(fit_path))
+    out.write_text(html)
     print(f"Wrote {out}")
+    for m in maneuvers:
+        print(f"  {m.time:%H:%M:%S} {m.kind:5} {m.heading_before:3.0f} -> {m.heading_after:3.0f} ({m.turn_deg:+.0f})")
 
 
 if __name__ == "__main__":
