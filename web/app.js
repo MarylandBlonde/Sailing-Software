@@ -43,10 +43,11 @@ export function smoothSpeeds(points, windowS = 10) {
 }
 
 function show(view, title) {
-  for (const id of ["signin-view", "list-view", "sail-view"]) $(id).hidden = id !== view;
+  for (const id of ["signin-view", "list-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
   // The sail view is a full-screen map with its own floating buttons.
   document.querySelector("header").hidden = view === "sail-view";
-  $("signout").hidden = view === "signin-view";
+  $("settings-btn").hidden = view !== "list-view";
+  $("settings-back").hidden = view !== "settings-view";
   $("title").textContent = title;
 }
 
@@ -128,20 +129,60 @@ async function loadTrack(sail) {
   return res.json();
 }
 
+// Settings, saved on this phone.
+
+const DEFAULTS = { basemap: "street" };
+function getSetting(key) {
+  try { return localStorage.getItem(`sails.${key}`) || DEFAULTS[key]; } catch { return DEFAULTS[key]; }
+}
+function saveSetting(key, value) {
+  try { localStorage.setItem(`sails.${key}`, value); } catch { /* private mode: keep for this visit only */ }
+}
+
+function showSettings() {
+  show("settings-view", "Settings");
+  for (const r of document.querySelectorAll('input[name="basemap"]')) {
+    r.checked = r.value === getSetting("basemap");
+    r.onchange = () => saveSetting("basemap", r.value);
+  }
+}
+
+// Map backgrounds. Both stretch their closest tiles so you can zoom past
+// what the source draws (down to level 22) on tacks and gybes.
+const BASEMAPS = {
+  street: () => L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap",
+    maxNativeZoom: 19,
+    maxZoom: 22,
+  }),
+  // NOAA Chart Display Service: official charts drawn from NOAA's electronic
+  // charts, updated weekly. Its tile levels start at web-map zoom 2, hence
+  // the offset.
+  nautical: () => L.tileLayer("https://gis.charttools.noaa.gov/arcgis/rest/services/MarineChart_Services/NOAACharts/MapServer/tile/{z}/{y}/{x}", {
+    attribution: "NOAA chart, not for navigation",
+    zoomOffset: -2,
+    minZoom: 2,
+    maxNativeZoom: 18,
+    maxZoom: 22,
+  }),
+};
+let basemap = null, basemapName = null;
+function setBasemap(name) {
+  if (!BASEMAPS[name]) name = DEFAULTS.basemap;
+  if (name === basemapName) return;
+  if (basemap) basemap.remove();
+  basemap = BASEMAPS[name]().addTo(map);
+  basemapName = name;
+}
+
 function drawTrack(points, maxKn) {
   if (!map) {
     // No +/- buttons: pinch to zoom on the phone.
     map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 22 });
     // OpenStreetMap's licence needs its credit on the map; the "Leaflet" part doesn't.
     map.attributionControl.setPrefix(false);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap",
-      // OpenStreetMap only draws tiles down to level 19. Past that, stretch
-      // those tiles so you can keep zooming in on tacks and gybes.
-      maxNativeZoom: 19,
-      maxZoom: 22,
-    }).addTo(map);
   }
+  setBasemap(getSetting("basemap"));
   if (trackLayer) trackLayer.remove();
   trackLayer = L.layerGroup().addTo(map);
 
@@ -262,12 +303,14 @@ async function showSail(id) {
 async function route() {
   const { data } = await supabase.auth.getSession();
   if (!data.session) return show("signin-view", "Sails");
+  if (location.hash === "#settings") return showSettings();
   const m = location.hash.match(/^#sail\/(\d+)$/);
   return m ? showSail(m[1]) : showList();
 }
 
 $("signin-form").addEventListener("submit", signIn);
 $("back").onclick = () => (location.hash = "");
+$("settings-back").onclick = () => (location.hash = "");
 initSheet();
 $("signout").onclick = async () => {
   await supabase.auth.signOut();
