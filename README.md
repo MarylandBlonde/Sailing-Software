@@ -7,6 +7,8 @@ Building an alternative to ChartedSails, etc. I'm not trying to drop $40 a month
 - `scripts/preview_map.py` draws a sail on a map as an HTML file, coloured by speed.
 - `sailing/sync.py` copies new sails from Garmin Connect into Supabase. `.github/workflows/sync.yml` runs it every 2 hours.
 - `supabase/schema.sql` sets up the database table and storage buckets (run once in Supabase's SQL Editor).
+- `web/` is the phone app: sign in, see your sails, tap one to see the course coloured by speed. It's a static web app you can install on your phone's home screen. `netlify.toml` tells Netlify to host it.
+- `supabase/app_access.sql` lets signed-in app users read sails (run once in Supabase's SQL Editor).
 - `tests/` checks the reader against a real sail (`tests/data/sample_sail.fit`).
 
 ## Try it
