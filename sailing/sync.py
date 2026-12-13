@@ -21,7 +21,7 @@ import os
 import zipfile
 from datetime import date, datetime, timedelta
 
-from .fit_reader import Sail, TrackPoint, haversine_m, read_sail
+from .fit_reader import Sail, TrackPoint, find_pauses, haversine_m, read_sail
 from .maneuvers import detect_maneuvers
 from .speed import max_sustained_kn
 from .supabase_store import SupabaseStore
@@ -352,6 +352,18 @@ def recalc(store: SupabaseStore | None = None) -> int:
                 gid, row.get("name"), len(sail.pauses), paused / 60,
                 (row.get("duration_s") or 0) / 60, (sail.duration_s or 0) / 60,
             )
+            # If the watch's pause records don't add up to Garmin's own
+            # paused time, print them so we can see why.
+            if sail.elapsed_s is not None and sail.timer_s is not None and sail.timer_events:
+                garmin_paused = sail.elapsed_s - sail.timer_s
+                event_paused = sum((b - a).total_seconds() for a, b in find_pauses(sail.timer_events, 0))
+                if abs(garmin_paused - event_paused) > 30:
+                    t0 = sail.timer_events[0][0]
+                    log.info(
+                        "  Check %s: Garmin says %.0f s paused, pause records say %.0f s. Timer events: %s",
+                        gid, garmin_paused, event_paused,
+                        ", ".join(f"{(t - t0).total_seconds():.0f}s {k}" for t, k in sail.timer_events),
+                    )
             done += 1
         except Exception:
             log.exception("Couldn't recalculate %s", gid)
