@@ -15,7 +15,7 @@ let cleanup = null;
 
 document.addEventListener("sail-loaded", (e) => {
   if (cleanup) cleanup();
-  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map);
+  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit);
 });
 
 // Average speed over a window of N seconds centred on each point. Time-based,
@@ -34,14 +34,19 @@ export function smoothSpeeds(points, windowS) {
   return out;
 }
 
-function render(root, points, map) {
+// canEdit: drag across the chart with the mouse to pick a stretch, then the
+// trash button asks app.js (a "trim-request" event) to cut it out.
+function render(root, points, map, canEdit = false) {
   if (!root || !points?.length) return () => {};
   const off = new AbortController();
   const sig = { signal: off.signal };
 
   root.innerHTML = `
     <div class="tl-readout"></div>
-    <div class="tl-wrap"><canvas aria-label="Speed over ground over time"></canvas></div>`;
+    <div class="tl-wrap"><canvas aria-label="Speed over ground over time"></canvas>
+      <button class="tl-trash" hidden aria-label="Cut this stretch out of the sail" title="Cut this stretch out">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></g></svg>
+      </button></div>`;
   const q = (s) => root.querySelector(s);
   const readout = q(".tl-readout");
   const wrap = q(".tl-wrap"), canvas = q("canvas"), ctx = canvas.getContext("2d");
@@ -65,6 +70,8 @@ function render(root, points, map) {
   });
 
   let speeds = [], lineVals = [], hover = null, geom = null;
+  let sel = null, dragFrom = null, dragX = 0, selLine = null; // picked stretch: { a, b } point indexes
+  const trash = q(".tl-trash");
   const css = (n) => getComputedStyle(root).getPropertyValue(n).trim();
   const niceStep = (max) => {
     const raw = max / 3, mag = 10 ** Math.floor(Math.log10(raw));
@@ -90,7 +97,15 @@ function render(root, points, map) {
     const pw = w - PAD.l - PAD.r, ph = h - PAD.t - PAD.b;
     const x = (s) => PAD.l + ((s - t0) / totalS) * pw;
     const y = (v) => PAD.t + ph - (v / yMax) * ph;
-    geom = { pw };
+    geom = { pw, x };
+
+    if (sel) {
+      const xa = x(points[sel.a][0]), xb = x(points[sel.b][0]);
+      ctx.fillStyle = "rgba(220,53,69,.13)";
+      ctx.fillRect(xa, PAD.t, Math.max(1, xb - xa), ph);
+      ctx.strokeStyle = "rgba(220,53,69,.75)"; ctx.lineWidth = 1;
+      for (const xx of [xa, xb]) { ctx.beginPath(); ctx.moveTo(Math.round(xx) + 0.5, PAD.t); ctx.lineTo(Math.round(xx) + 0.5, PAD.t + ph); ctx.stroke(); }
+    }
 
     ctx.font = "11px system-ui, sans-serif";
     ctx.lineWidth = 1;
@@ -155,7 +170,10 @@ function render(root, points, map) {
       ctx.fillText(label, Math.min(w - PAD.r - lw / 2, Math.max(PAD.l + lw / 2, mx)), Math.max(my - 4, 11));
     }
 
-    if (hover !== null) {
+    if (sel) {
+      readout.innerHTML = `Selected <b>${fmtElapsed(points[sel.b][0] - points[sel.a][0])}</b> · ${fmtElapsed(points[sel.a][0] - t0)} to ${fmtElapsed(points[sel.b][0] - t0)} in`;
+      placeTrash();
+    } else if (hover !== null) {
       const px = x(points[hover][0]), py = y(lineVals[hover]);
       ctx.strokeStyle = css("--tl-text2"); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(Math.round(px) + 0.5, PAD.t); ctx.lineTo(Math.round(px) + 0.5, PAD.t + ph); ctx.stroke();
@@ -184,13 +202,58 @@ function render(root, points, map) {
     }
     draw();
   }
-  wrap.addEventListener("pointermove", (e) => setHover(nearest(e.clientX)), sig);
-  wrap.addEventListener("pointerdown", (e) => setHover(nearest(e.clientX)), sig);
+  function placeTrash() {
+    if (!sel || dragFrom !== null) { trash.hidden = true; return; }
+    const mid = (geom.x(points[sel.a][0]) + geom.x(points[sel.b][0])) / 2;
+    trash.hidden = false;
+    trash.style.left = `${Math.max(14, Math.min(wrap.clientWidth - 14, mid))}px`;
+  }
+  function setSel(s) {
+    sel = s;
+    if (selLine) { selLine.remove(); selLine = null; }
+    if (sel) {
+      // Show the picked stretch on the map too.
+      const ll = points.slice(sel.a, sel.b + 1).filter((p) => p[1] != null).map((p) => [p[1], p[2]]);
+      selLine = L.polyline(ll, { color: "#dc3545", weight: 9, opacity: 0.35, interactive: false }).addTo(map);
+    }
+    if (!sel) trash.hidden = true;
+    draw();
+  }
+  wrap.addEventListener("pointermove", (e) => {
+    const i = nearest(e.clientX);
+    if (dragFrom !== null && Math.abs(e.clientX - dragX) > 4) {
+      sel = { a: Math.min(dragFrom, i), b: Math.max(dragFrom, i) };
+      setSel(sel);
+    }
+    setHover(i);
+  }, sig);
+  wrap.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".tl-trash")) return;
+    if (canEdit && e.pointerType === "mouse" && e.button === 0) {
+      dragFrom = nearest(e.clientX); dragX = e.clientX;
+      wrap.setPointerCapture(e.pointerId);
+      if (sel) setSel(null);
+    }
+    setHover(nearest(e.clientX));
+  }, sig);
+  const endDrag = () => {
+    if (dragFrom === null) return;
+    dragFrom = null;
+    if (sel && sel.b > sel.a) placeTrash(); else setSel(null);
+  };
+  wrap.addEventListener("pointerup", endDrag, sig);
+  wrap.addEventListener("pointercancel", endDrag, sig);
+  trash.addEventListener("click", () => {
+    if (!sel) return;
+    document.dispatchEvent(new CustomEvent("trim-request", { detail: { from: points[sel.a][0], to: points[sel.b][0] } }));
+  }, sig);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sel) setSel(null); }, sig);
+  document.addEventListener("trim-cancel", () => setSel(null), sig);
   wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setHover(null); }, sig);
   const ro = new ResizeObserver(() => draw());
   ro.observe(wrap);
   speeds = smoothSpeeds(points, SMOOTH_S);
   draw();
 
-  return () => { off.abort(); ro.disconnect(); boat.remove(); };
+  return () => { off.abort(); ro.disconnect(); boat.remove(); if (selLine) selLine.remove(); };
 }

@@ -2,7 +2,8 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
-import { renderDashboard, showAgain, ymd } from "./dashboard.js";
+import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
+import { initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, confirmBox, toast } from "./edits.js";
 
 // Wide screens (desktop) get the v2 dashboard; phones keep the simple list.
 const desktop = window.matchMedia("(min-width: 900px)");
@@ -14,6 +15,7 @@ const KN_PER_MPS = 3600 / 1852;
 let map = null;
 let trackLayer = null;
 let sailsCache = null;
+let sailsRaw = null; // straight from the database, before your removals and cuts
 let trackBounds = null;
 let trackCenter = null;
 
@@ -68,7 +70,7 @@ async function showDashboard() {
   try {
     const sails = await loadSails();
     if (dashBuiltFor !== sails) {
-      renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`));
+      renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null);
       dashBuiltFor = sails;
     } else {
       showAgain();
@@ -123,8 +125,10 @@ async function loadSails() {
     .select("garmin_id,name,start_time,duration_s,distance_m,avg_speed_kn,max_speed_kn,track_path")
     .order("start_time", { ascending: false });
   if (error) throw error;
-  sailsCache = data;
-  return data;
+  sailsRaw = data;
+  await initEdits(supabase);
+  sailsCache = applyEdits(sailsRaw);
+  return sailsCache;
 }
 
 async function showList() {
@@ -306,6 +310,61 @@ function initSheet() {
   });
 }
 
+// After a removal or cut: rebuild the list of sails from the saved edits.
+function refreshSails() { sailsCache = applyEdits(sailsRaw); }
+
+async function removeSail(s) {
+  const ok = await confirmBox({
+    title: "Remove this sail?",
+    text: `${ymd(new Date(s.start_time))} will disappear from your sails, stats and calendar. New syncs won't bring it back.`,
+    ok: "Remove",
+  });
+  if (!ok) return;
+  try {
+    await saveEdit(s.garmin_id, { removed: true });
+  } catch (e) { return toast(`Couldn't remove it: ${e.message}`); }
+  refreshSails();
+  await showDashboard();
+  toast("Sail removed", async () => {
+    await saveEdit(s.garmin_id, { removed: false });
+    refreshSails();
+    showDashboard();
+  });
+}
+
+const fmtCut = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);
+
+let current = null; // the sail on screen: { id, raw track }
+document.addEventListener("trim-request", async (e) => {
+  if (!current || !canEdit()) return;
+  const { from, to } = e.detail;
+  const id = current.id;
+  const raw = sailsRaw.find((s) => String(s.garmin_id) === id);
+  const before = editOf(id) || { cuts: [] };
+  const cuts = mergeCuts([...(before.cuts || []), [from, to]]);
+  const left = cutTrack(current.track, cuts).points.filter((p) => p[1] != null).length;
+  if (left < 10) return toast("That would cut the whole sail. To get rid of it, use Remove on the dashboard instead.");
+  const ok = await confirmBox({
+    title: "Cut this stretch?",
+    text: `${fmtCut(to - from)} will be taken out of this sail: the map, the speed chart and its time and distance. New syncs won't bring it back.`,
+    ok: "Cut",
+  });
+  if (!ok) return document.dispatchEvent(new Event("trim-cancel"));
+  try {
+    await saveEdit(id, { cuts, ...statsAfterCuts(raw, current.track.points, cuts) });
+  } catch (err) { return toast(`Couldn't save the cut: ${err.message}`); }
+  forgetSail(id);
+  refreshSails();
+  await showSail(id);
+  toast(`Cut ${fmtCut(to - from)} from this sail`, async () => {
+    const prev = before.cuts || [];
+    await saveEdit(id, { cuts: prev, ...(prev.length ? statsAfterCuts(raw, current.track.points, prev) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
+    forgetSail(id);
+    refreshSails();
+    showSail(id);
+  });
+});
+
 async function showSail(id) {
   const sails = await loadSails();
   const sail = sails.find((s) => String(s.garmin_id) === id);
@@ -316,7 +375,9 @@ async function showSail(id) {
   $("timeline").replaceChildren();
   setSheet(false);
   try {
-    const track = await loadTrack(sail);
+    const rawTrack = await loadTrack(sail);
+    current = { id, track: rawTrack };
+    const track = cutTrack(rawTrack, sail.cuts); // your cuts left out
     const points = track.points; // [seconds, lat, lon, knots, heading]
     // Max = best 5 s average (same as the speed timeline), not a 1 s GPS spike.
     const maxKn = Math.max(...timelineSpeeds(points, 5)) || 1;
@@ -328,7 +389,7 @@ async function showSail(id) {
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
     updatePeek(); // before drawing, so the course is fitted above the stats
     drawTrack(points, maxKn);
-    document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map } }));
+    document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map, canEdit: canEdit() } }));
   } catch (e) {
     $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;
     $("sail-stats").firstChild.textContent = `Couldn't load this track: ${e.message}`;
@@ -357,6 +418,7 @@ initSheet();
 $("signout").onclick = async () => {
   await supabase.auth.signOut();
   sailsCache = null;
+  sailsRaw = null;
   dashBuiltFor = null;
   location.hash = "";
   route();
