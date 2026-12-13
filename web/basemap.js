@@ -75,12 +75,14 @@ const streetLayer = () => L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x
 });
 
 // NOAA Chart Display Service, updated weekly. Its tile levels start at
-// web-map zoom 2, hence the offset.
+// web-map zoom 2, hence the offset. It lists levels down to zoom 18, but only
+// has pictures down to zoom 16 (deeper ones come back "not found", which made
+// the land vanish), so stretch the zoom 16 pictures from there on.
 const nauticalLayer = () => L.tileLayer("https://gis.charttools.noaa.gov/arcgis/rest/services/MarineChart_Services/NOAACharts/MapServer/tile/{z}/{y}/{x}", {
   attribution: "NOAA chart, not for navigation",
   zoomOffset: -2,
   minZoom: 2,
-  maxNativeZoom: 18,
+  maxNativeZoom: 16,
   maxZoom: MAX_ZOOM,
 });
 
