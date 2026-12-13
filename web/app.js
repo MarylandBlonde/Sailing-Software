@@ -9,10 +9,36 @@ let map = null;
 let trackLayer = null;
 let sailsCache = null;
 
-// Speed colours: blue (slow) to red (fast), relative to this sail's top speed.
+// Speed colours: a smooth blue -> teal -> green -> yellow -> red scale,
+// relative to this sail's top speed.
+const STOPS = [[43, 108, 216], [31, 179, 196], [92, 207, 90], [242, 194, 48], [232, 83, 43]];
 export function speedColor(kn, maxKn) {
-  const t = Math.max(0, Math.min(1, (kn ?? 0) / (maxKn || 1)));
-  return `hsl(${Math.round(240 - 240 * t)}, 85%, 45%)`;
+  const t = Math.max(0, Math.min(1, (kn ?? 0) / (maxKn || 1))) * (STOPS.length - 1);
+  const i = Math.min(STOPS.length - 2, Math.floor(t));
+  const f = t - i;
+  const [r, g, b] = STOPS[i].map((c, k) => Math.round(c + (STOPS[i + 1][k] - c) * f));
+  return `rgb(${r},${g},${b})`;
+}
+
+// Speed averaged over a time-centred window, so GPS jitter doesn't make the
+// track flicker between colours.
+export function smoothSpeeds(points, windowS = 10) {
+  const half = windowS / 2;
+  const out = new Array(points.length);
+  let lo = 0, hi = 0, sum = 0, n = 0;
+  for (let i = 0; i < points.length; i++) {
+    const t = points[i][0];
+    while (hi < points.length && points[hi][0] <= t + half) {
+      if (points[hi][3] != null) { sum += points[hi][3]; n++; }
+      hi++;
+    }
+    while (points[lo][0] < t - half) {
+      if (points[lo][3] != null) { sum -= points[lo][3]; n--; }
+      lo++;
+    }
+    out[i] = n ? sum / n : 0;
+  }
+  return out;
 }
 
 function show(view, title) {
@@ -107,24 +133,24 @@ function drawTrack(points, maxKn) {
 
   // Join consecutive points of the same colour band into one line, so a
   // long sail draws quickly on a phone. Break the line across GPS gaps.
-  const BANDS = 12;
-  const band = (kn) => Math.min(BANDS - 1, Math.floor(((kn ?? 0) / (maxKn || 1)) * BANDS));
-  let seg = [points[0]];
+  const BANDS = 40;
+  const smooth = smoothSpeeds(points, 10);
+  const band = (i) => Math.min(BANDS - 1, Math.floor((smooth[i] / (maxKn || 1)) * BANDS));
+  let seg = [0];
   for (let i = 1; i < points.length; i++) {
-    const p = points[i];
-    const gap = p[0] - points[i - 1][0] > 10;
-    if (gap || band(p[3]) !== band(seg[seg.length - 1][3])) {
-      if (!gap) seg.push(p);
+    const gap = points[i][0] - points[i - 1][0] > 10;
+    if (gap || band(i) !== band(seg[0])) {
+      if (!gap) seg.push(i);
       flush(seg);
-      seg = [p];
-    } else seg.push(p);
+      seg = [i];
+    } else seg.push(i);
   }
   flush(seg);
 
-  function flush(s) {
-    if (s.length < 2) return;
-    const avg = s.reduce((a, p) => a + (p[3] ?? 0), 0) / s.length;
-    L.polyline(s.map((p) => [p[1], p[2]]), { color: speedColor(avg, maxKn), weight: 4 }).addTo(trackLayer);
+  function flush(idx) {
+    if (idx.length < 2) return;
+    const avg = idx.reduce((a, i) => a + smooth[i], 0) / idx.length;
+    L.polyline(idx.map((i) => [points[i][1], points[i][2]]), { color: speedColor(avg, maxKn), weight: 4 }).addTo(trackLayer);
   }
 
   const first = points[0], last = points[points.length - 1];
