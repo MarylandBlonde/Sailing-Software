@@ -1,6 +1,6 @@
 [project]
 name = "sailing"
-version = "0.1.0"
+version = "3.0.0"
 description = "Personal sailing data: Garmin sync, maps, speed, tacks and gybes"
 requires-python = ">=3.10"
 dependencies = ["fitdecode>=0.10"]
