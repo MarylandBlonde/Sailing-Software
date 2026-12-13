@@ -204,15 +204,25 @@ function drawTrack(points, maxKn) {
 // Fit the course into the part of the map the panels don't cover.
 function fitTrack() {
   if (!map || !trackBounds) return;
-  const sheetH = $("sheet").classList.contains("open") ? $("sheet").offsetHeight : $("sheet-handle").offsetHeight;
+  const sheetH = $("sheet").classList.contains("open") ? $("sheet").offsetHeight : peekHeight();
   map.fitBounds(trackBounds, { paddingTopLeft: [24, 72], paddingBottomRight: [24, sheetH + 24] });
 }
 
 // Pull-up panel: tap the handle, or drag it up or down.
+// Closed, the panel still shows its handle and the four stats.
+function peekHeight() {
+  return $("sheet-handle").offsetHeight + $("sail-stats").offsetHeight;
+}
+function updatePeek() {
+  if (!$("sheet").classList.contains("open")) document.documentElement.style.setProperty("--peek-h", `${peekHeight()}px`);
+}
+window.addEventListener("resize", updatePeek);
+
 function setSheet(open) {
   const sheet = $("sheet");
   sheet.style.transform = "";
   sheet.classList.toggle("open", open);
+  updatePeek();
   $("sheet-handle").setAttribute("aria-expanded", open);
   $("sheet-handle").setAttribute("aria-label", open ? "Hide speed timeline" : "Show speed timeline");
   // Opening can cover the course, so move the map up if it would be hidden.
@@ -228,7 +238,9 @@ function setSheet(open) {
 function initSheet() {
   const sheet = $("sheet"), handle = $("sheet-handle");
   let startY = null, moved = 0, wasOpen = false;
-  const closedOffset = () => sheet.offsetHeight - handle.offsetHeight;
+  const closedOffset = () => sheet.offsetHeight - peekHeight();
+  // Tapping the stats while closed opens the panel too.
+  $("sail-stats").addEventListener("click", () => { if (!sheet.classList.contains("open")) setSheet(true); });
   handle.addEventListener("pointerdown", (e) => {
     startY = e.clientY; moved = 0; wasOpen = sheet.classList.contains("open");
     handle.setPointerCapture(e.pointerId);
@@ -268,13 +280,14 @@ async function showSail(id) {
     const track = await loadTrack(sail);
     const points = track.points; // [seconds, lat, lon, knots, heading]
     const maxKn = Math.max(...points.map((p) => p[3] ?? 0)) || 1;
-    drawTrack(points, maxKn);
     $("sail-stats").innerHTML = [
       ["Time", fmtDuration(sail.duration_s)],
       ["Distance", fmtNm(sail.distance_m)],
       ["Avg", `${(sail.avg_speed_kn ?? 0).toFixed(1)} kn`],
       ["Max", `${maxKn.toFixed(1)} kn`],
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
+    updatePeek(); // before drawing, so the course is fitted above the stats
+    drawTrack(points, maxKn);
     document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map } }));
   } catch (e) {
     $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;
