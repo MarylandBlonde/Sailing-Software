@@ -349,7 +349,7 @@ async function renderOverview(sails) {
 // the live map is thrown away. Scrolling then just shows pictures (nothing
 // reloads), and only one WebGL map exists at a time. Pictures are kept for
 // this browser tab (sessionStorage), so coming back later is instant too.
-const SNAP_KEY = "sails.snap.v3."; // v3: drops black pictures saved by v2
+const SNAP_KEY = "sails.snap.v4."; // v4: the track is kept as a sharp line, not baked into the picture
 const snapQueue = [];
 let snapping = false;
 
@@ -366,15 +366,33 @@ function trackSegments(points) {
   return segs;
 }
 
-function showPicture(el, url) {
+// The map is a JPEG; the pink track goes on top as a vector line (SVG), so it
+// stays sharp on any screen (JPEG blurs thin coloured lines into blocks).
+// "slice" crops the line the same way object-fit: cover crops the picture.
+function showPicture(el, url, line) {
   el.classList.remove("drawing");
-  el.replaceChildren(Object.assign(new Image(), { src: url, alt: "", className: "sess-pic", draggable: false }));
+  const img = Object.assign(new Image(), { src: url, alt: "", className: "sess-pic", draggable: false });
+  const kids = [img];
+  if (line) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "sess-line-svg");
+    svg.setAttribute("viewBox", `0 0 ${line.w} ${line.h}`);
+    svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<path d="${line.d}" fill="none" stroke="${PINK}" stroke-opacity=".95" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+    kids.push(svg);
+  }
+  el.replaceChildren(...kids);
 }
 
 function queueCardMap(s, el) {
   let url = null;
-  try { url = sessionStorage.getItem(SNAP_KEY + s.garmin_id); } catch { /* blocked */ }
-  if (url && url.length > 2000) return showPicture(el, url);
+  let line = null;
+  try {
+    url = sessionStorage.getItem(SNAP_KEY + s.garmin_id);
+    line = JSON.parse(sessionStorage.getItem(SNAP_KEY + s.garmin_id + ".line"));
+  } catch { /* blocked */ }
+  if (url && url.length > 200 && line) return showPicture(el, url, line);
   snapQueue.push([s, el]);
   if (!snapping) drainSnaps();
 }
@@ -462,20 +480,27 @@ async function drawCardMap(s, el) {
     const g = c.getContext("2d");
     g.fillStyle = "#f2f3f5"; g.fillRect(0, 0, c.width, c.height);
     g.drawImage(src, 0, 0, c.width, c.height);
-    g.strokeStyle = PINK; g.lineWidth = 2.5 * k; g.lineJoin = g.lineCap = "round"; g.globalAlpha = 0.95;
+    // The track as an SVG path in this box's CSS pixels (points closer than
+    // half a pixel are skipped, which keeps it small).
+    let d = "";
     for (const seg of segs) {
-      g.beginPath();
+      let last = null;
       seg.forEach((ll, i) => {
         const p = map.latLngToContainerPoint(ll);
-        i ? g.lineTo(p.x * k, p.y * k) : g.moveTo(p.x * k, p.y * k);
+        if (i && last && Math.abs(p.x - last.x) < 0.5 && Math.abs(p.y - last.y) < 0.5 && i < seg.length - 1) return;
+        d += `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+        last = p;
       });
-      g.stroke();
     }
+    const svgLine = { w, h, d };
     const url = c.toDataURL("image/jpeg", 0.88);
-    if (url.length < 2000) throw new Error("picture came out empty");
+    if (url.length < 200) throw new Error("picture came out empty"); // "data:," = nothing drawn
     map.remove();
-    showPicture(el, url);
-    try { sessionStorage.setItem(SNAP_KEY + s.garmin_id, url); } catch { /* full: keep it in the page only */ }
+    showPicture(el, url, svgLine);
+    try {
+      sessionStorage.setItem(SNAP_KEY + s.garmin_id + ".line", JSON.stringify(svgLine));
+      sessionStorage.setItem(SNAP_KEY + s.garmin_id, url);
+    } catch { /* full: keep it in the page only */ }
   } catch (e) {
     if (e.message === "picture came out empty") { map.remove(); return; } // try again next visit
     // Couldn't read the map back as a picture: keep it live instead.
@@ -580,7 +605,7 @@ window.addEventListener("scroll", closeMenu, true);
 
 // A sail was cut: draw its card picture and centre again next time.
 export function forgetSail(id) {
-  try { sessionStorage.removeItem(SNAP_KEY + id); } catch { /* blocked */ }
+  try { sessionStorage.removeItem(SNAP_KEY + id); sessionStorage.removeItem(SNAP_KEY + id + ".line"); } catch { /* blocked */ }
   if (meta[id]) { delete meta[id].c; saveMeta(); }
 }
 
