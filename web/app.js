@@ -188,7 +188,6 @@ async function showSettings() {
   const admin = isEditor(email);
   const id = email.endsWith(`@${ID_DOMAIN}`) ? email.split("@")[0].replace(/\.admin$/, "") : email;
   $("account-id").textContent = `Signed in as ${id.charAt(0).toUpperCase()}${id.slice(1)}`;
-  $("account-note").textContent = admin ? "Can remove sessions and cut stretches out of them." : "View only. Sign in with the admin password to make changes.";
   $("account-badge").textContent = admin ? "Admin" : "View only";
   $("account-badge").classList.toggle("admin", admin);
   for (const r of document.querySelectorAll('input[name="source"]')) {
