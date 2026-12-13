@@ -105,12 +105,16 @@ def _fill_headings(points: list[TrackPoint], lookahead: int = 3) -> None:
 
 
 STOP_EVENTS = {"stop", "stop_all", "stop_disable", "stop_disable_all"}
+# A pause shorter than this is a stray button press, not a trip to the dock:
+# its time still counts as sailing and the track isn't broken there.
+MIN_PAUSE_S = 60
 
 
 def find_pauses(timer_events: list[tuple[datetime, str]]) -> list[tuple[datetime, datetime]]:
     """Pauses from the watch's timer events: each stop followed by a start.
 
     The final stop (pressing save) has no start after it, so it isn't a pause.
+    Pauses under MIN_PAUSE_S are ignored.
     """
     pauses = []
     stopped_at = None
@@ -119,7 +123,7 @@ def find_pauses(timer_events: list[tuple[datetime, str]]) -> list[tuple[datetime
             if stopped_at is None:
                 stopped_at = time
         elif kind == "start" and stopped_at is not None:
-            if time > stopped_at:
+            if (time - stopped_at).total_seconds() >= MIN_PAUSE_S:
                 pauses.append((stopped_at, time))
             stopped_at = None
     return pauses
@@ -175,6 +179,19 @@ def read_sail(source: str | Path | bytes) -> Sail:
     points = [p for p in points if not in_pause(p.time, pauses)]
     _fill_headings(points)
 
+    # Session time: the whole recording minus the real pauses (a minute or
+    # more). Garmin's timer time would also leave out the short ones.
+    elapsed = session.get("total_elapsed_time")
+    if elapsed is not None:
+        duration_s = elapsed - sum((b - a).total_seconds() for a, b in pauses)
+    else:
+        duration_s = session.get("total_timer_time")
+    distance_m = session.get("total_distance")
+    if distance_m and duration_s:
+        avg_speed_kn = _knots(distance_m / duration_s)
+    else:
+        avg_speed_kn = _knots(session.get("enhanced_avg_speed") or session.get("avg_speed"))
+
     start = session.get("start_time") or (points[0].time if points else None)
     end = points[-1].time if points else session.get("timestamp")
     return Sail(
@@ -182,10 +199,9 @@ def read_sail(source: str | Path | bytes) -> Sail:
         device=str(device) if device is not None else None,
         start_time=start,
         end_time=end,
-        # Timer time leaves out pauses; elapsed time would count them.
-        duration_s=session.get("total_timer_time") or session.get("total_elapsed_time"),
-        distance_m=session.get("total_distance"),
-        avg_speed_kn=_knots(session.get("enhanced_avg_speed") or session.get("avg_speed")),
+        duration_s=duration_s,
+        distance_m=distance_m,
+        avg_speed_kn=avg_speed_kn,
         max_speed_kn=_knots(session.get("enhanced_max_speed") or session.get("max_speed")),
         points=points,
         pauses=pauses,

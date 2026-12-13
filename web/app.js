@@ -224,7 +224,9 @@ function drawTrack(points, maxKn, pauses = []) {
   L.circleMarker([first[1], first[2]], { radius: 7, color: "#1b8a3a", fillOpacity: 1 }).bindTooltip("Start").addTo(trackLayer);
   L.circleMarker([last[1], last[2]], { radius: 7, color: "#000", fillOpacity: 1 }).bindTooltip("Finish").addTo(trackLayer);
   // Pause and resume: small round badges, smaller than Start and Finish.
+  // Pauses under a minute (a stray button press) get no badges, to keep the map clean.
   for (const [a, b] of pauses) {
+    if (b - a < MIN_PAUSE_BADGE_S) continue;
     let before = null, after = null;
     for (const p of points) {
       if (p[0] <= a) before = p;
@@ -238,6 +240,7 @@ function drawTrack(points, maxKn, pauses = []) {
   fitTrack();
 }
 
+const MIN_PAUSE_BADGE_S = 60;
 const PAUSE_ICONS = {
   pause: '<svg viewBox="0 0 14 14" width="14" height="14"><circle cx="7" cy="7" r="6" fill="#fff" stroke="#e08a00" stroke-width="2"/><path d="M5.3 4.5v5M8.7 4.5v5" stroke="#1b2733" stroke-width="1.6" stroke-linecap="round"/></svg>',
   resume: '<svg viewBox="0 0 14 14" width="14" height="14"><circle cx="7" cy="7" r="6" fill="#fff" stroke="#1b8a3a" stroke-width="2"/><path d="M5.6 4.4v5.2L9.6 7z" fill="#1b2733"/></svg>',
