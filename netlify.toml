@@ -1,7 +1,13 @@
 # Free static hosting for the phone app (web/ folder). No build step.
+#
+# Netlify's free plan has 300 credits a month and each production deploy
+# costs 15, so only deploy when the app itself changed. Python, sync and
+# Supabase changes don't affect the app, so those merges skip the deploy.
+# (The ignore command exits 0 = "nothing changed, skip".)
 [build]
   publish = "web"
   command = ""
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- web/ netlify.toml"
 
 [[headers]]
   for = "/sw.js"
