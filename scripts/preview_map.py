@@ -4,7 +4,8 @@ Usage:  python scripts/preview_map.py path/to/activity.fit [output.html]
 
 The track is coloured by speed: blue is slow, red is fast. Under the map is a
 timeline of speed over ground (SOG) for the whole sail. Hover or drag on it to
-see the speed at that moment and where the boat was on the map. The settings
+see the speed at that moment and where the boat was on the map (a small
+boat icon pointing the way it was heading). The settings
 above the timeline switch units (knots, mph, km/h) and smoothing.
 """
 
@@ -54,7 +55,7 @@ border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}}
   <div id="tl-wrap"><canvas id="tl-canvas" aria-label="Speed over ground over time"></canvas></div>
 </div>
 <script>
-// Each point: [lat, lon, speed in knots, seconds since start]
+// Each point: [lat, lon, speed in knots, seconds since start, heading in degrees or null]
 const pts = {points};
 const startMs = {start_ms};
 const maxKn = {max_kn};
@@ -73,7 +74,17 @@ for (let i = 1; i < pts.length; i++) {{
 L.circleMarker(pts[0].slice(0,2), {{radius:6, color:'green'}}).bindTooltip('Start').addTo(map);
 L.circleMarker(pts[pts.length-1].slice(0,2), {{radius:6, color:'black'}}).bindTooltip('Finish').addTo(map);
 map.fitBounds(pts.map(p => p.slice(0,2)), {{padding:[30,30]}});
-const boat = L.circleMarker(pts[0].slice(0,2), {{radius:8, color:'#fff', weight:2, fillColor:'#191919', fillOpacity:1}});
+// Top-down boat that points the way the boat was heading. Where the watch
+// was too slow to give a heading, keep the last known one.
+const headings = [];
+for (let i = 0, last = 0; i < pts.length; i++) headings.push(last = pts[i][4] ?? last);
+const boatIcon = L.divIcon({{
+  className: '', iconSize: [18, 30], iconAnchor: [9, 15],
+  html: '<svg id="boat-svg" width="18" height="30" viewBox="0 0 18 30" style="overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))">' +
+        '<path d="M9 1 C14 7 16 15 15 29 L3 29 C2 15 4 7 9 1 Z" fill="#191919" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="9" y1="9" x2="9" y2="24" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>'
+}});
+const boat = L.marker(pts[0].slice(0,2), {{icon: boatIcon, interactive: false, zIndexOffset: 1000}});
 
 // ---- Speed timeline ----
 const UNITS = {{kn: [1, 'kn'], mph: [1.150779, 'mph'], kmh: [1.852, 'km/h']}};
@@ -190,7 +201,11 @@ function nearest(clientX) {{
 function setHover(i) {{
   hover = i;
   if (i === null) boat.remove();
-  else boat.setLatLng(pts[i].slice(0, 2)).addTo(map).bringToFront();
+  else {{
+    boat.setLatLng(pts[i].slice(0, 2)).addTo(map);
+    const svg = document.getElementById('boat-svg');
+    if (svg) svg.style.transform = `rotate(${{headings[i]}}deg)`;
+  }}
   draw();
 }}
 wrap.addEventListener('pointermove', e => setHover(nearest(e.clientX)));
@@ -219,6 +234,7 @@ def build_html(fit_path: Path) -> str:
             round(p.lon, 6),
             round(p.speed_kn or 0, 2),
             round((p.time - t0).total_seconds(), 1),
+            None if p.heading_deg is None else round(p.heading_deg),
         ]
         for p in sail.points
     ]

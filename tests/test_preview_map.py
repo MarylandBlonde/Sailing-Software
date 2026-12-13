@@ -18,3 +18,11 @@ def test_page_has_speed_timeline_for_whole_sail():
     assert times[0] == 0 and times == sorted(times)
     assert 890 < times[-1] < 930  # about 15 minutes, start to finish
     assert all(p[2] >= 0 for p in pts)
+
+
+def test_points_carry_heading_for_the_boat_icon():
+    html = preview_map.build_html(ROOT / "tests" / "data" / "sample_sail.fit")
+    pts = json.loads(re.search(r"const pts = (\[.*?\]\]);", html).group(1))
+    headings = [p[4] for p in pts if p[4] is not None]
+    assert len(headings) > len(pts) / 2
+    assert all(0 <= h <= 360 for h in headings)
