@@ -80,11 +80,13 @@ async function getPositronStyle() {
   return (positronStyle = await res.json());
 }
 
-export async function lightLayer() {
+// snapshot: true makes a map that can be copied into a picture (the session cards).
+export async function lightLayer({ snapshot = false } = {}) {
   try {
     const [style] = await Promise.all([getPositronStyle(), loadMapLibre()]);
     return L.maplibreGL({
       style,
+      ...(snapshot ? { padding: 0, canvasContextAttributes: { preserveDrawingBuffer: true }, preserveDrawingBuffer: true, fadeDuration: 0 } : {}),
       attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> &copy; OpenStreetMap',
       interactive: false,
       attributionControl: false, // Leaflet shows the credit; MapLibre's own one floated mid-map

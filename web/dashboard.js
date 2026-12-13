@@ -15,7 +15,6 @@ let ctx = null;          // { sails, loadTrack, open }
 let season = null;       // the picked season { key, label, start, end }
 let overview = null;     // Leaflet map
 let markerLayer = null;
-const cardMaps = new Map(); // garmin_id -> { map, el }
 
 // ---------- small helpers ----------
 
@@ -317,52 +316,101 @@ async function renderOverview(sails) {
 
 // ---------- Recent Sessions cards ----------
 
-const io = "IntersectionObserver" in window ? new IntersectionObserver(onCardsVisible, { rootMargin: "300px 0px" }) : null;
+// Each card's map is drawn once with a live map, then saved as a picture and
+// the live map is thrown away. Scrolling then just shows pictures (nothing
+// reloads), and only one WebGL map exists at a time. Pictures are kept for
+// this browser tab (sessionStorage), so coming back later is instant too.
+const SNAP_KEY = "sails.snap.v1.";
+const snapQueue = [];
+let snapping = false;
 
-function onCardsVisible(entries) {
-  for (const e of entries) {
-    const id = e.target.dataset.id;
-    const s = ctx.sails.find((x) => String(x.garmin_id) === id);
-    if (e.isIntersecting) mountCardMap(s, e.target.querySelector(".sess-map"));
-    else unmountCardMap(id); // only on-screen maps stay alive (each is a WebGL map)
+function trackSegments(points) {
+  const segs = [];
+  let seg = [], prev = null;
+  for (const p of points || []) {
+    if (p[1] == null) continue;
+    if (prev && p[0] - prev[0] > 10) { if (seg.length) segs.push(seg); seg = []; }
+    seg.push([p[1], p[2]]);
+    prev = p;
   }
+  if (seg.length) segs.push(seg);
+  return segs;
 }
 
-async function mountCardMap(s, el) {
-  const id = String(s.garmin_id);
-  if (cardMaps.has(id)) return;
-  // A still picture of the sail: no dragging or zooming; clicking anywhere on the card opens it.
+function showPicture(el, url) {
+  el.replaceChildren(Object.assign(new Image(), { src: url, alt: "", className: "sess-pic", draggable: false }));
+}
+
+function queueCardMap(s, el) {
+  let url = null;
+  try { url = sessionStorage.getItem(SNAP_KEY + s.garmin_id); } catch { /* blocked */ }
+  if (url) return showPicture(el, url);
+  snapQueue.push([s, el]);
+  if (!snapping) drainSnaps();
+}
+
+async function drainSnaps() {
+  snapping = true;
+  while (snapQueue.length) {
+    const [s, el] = snapQueue[0];
+    // Wait while the dashboard is hidden (you're looking at a sail).
+    while (!el.clientWidth) await sleep(500);
+    snapQueue.shift();
+    try { await drawCardMap(s, el); } catch (e) { console.warn("Card map failed", e); }
+  }
+  snapping = false;
+}
+
+const waitIdle = (gl, ms) => new Promise((ok) => {
+  const t = setTimeout(ok, ms);
+  const done = () => { clearTimeout(t); ok(); };
+  if (gl.loaded() && gl.areTilesLoaded()) setTimeout(done, 50);
+  else gl.once("idle", done);
+});
+
+async function drawCardMap(s, el) {
+  const t = await track(s);
+  const segs = trackSegments(t.points);
+  // A still map: no dragging or zooming; clicking anywhere on the card opens the sail.
   const map = L.map(el, {
-    zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25,
+    zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25, fadeAnimation: false, zoomAnimation: false,
     dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
   });
-  cardMaps.set(id, { map, el });
-  if (s.south != null) map.fitBounds([[s.south, s.west], [s.north, s.east]], { padding: [18, 18] });
+  const line = L.polyline(segs, { color: PINK, weight: 2.5, opacity: 0.95, interactive: false });
+  if (segs.length) map.fitBounds(line.getBounds(), { padding: [18, 18] });
+  else if (s.south != null) map.fitBounds([[s.south, s.west], [s.north, s.east]], { padding: [18, 18] });
   else map.setView([39, -76.4], 10);
-  lightLayer().then((l) => { if (cardMaps.get(id)?.map === map) l.addTo(map); });
-  try {
-    const t = await track(s);
-    if (cardMaps.get(id)?.map !== map) return;
-    const segs = [];
-    let seg = [];
-    let prev = null;
-    for (const p of t.points || []) {
-      if (p[1] == null) continue;
-      if (prev && p[0] - prev[0] > 10) { segs.push(seg); seg = []; }
-      seg.push([p[1], p[2]]);
-      prev = p;
-    }
-    segs.push(seg);
-    const line = L.polyline(segs, { color: PINK, weight: 2.5, opacity: 0.95, interactive: false }).addTo(map);
-    map.fitBounds(line.getBounds(), { padding: [18, 18] });
-  } catch (e) { console.warn("Track didn't load", e); }
-}
+  const base = await lightLayer({ snapshot: true });
+  base.addTo(map);
+  const gl = base.getMaplibreMap?.();
+  if (!gl) { line.addTo(map); return; } // the fallback picture map: just leave it live
 
-function unmountCardMap(id) {
-  const m = cardMaps.get(id);
-  if (!m) return;
-  m.map.remove();
-  cardMaps.delete(id);
+  await waitIdle(gl, 8000);
+  try {
+    const src = gl.getCanvas();
+    const w = el.clientWidth, h = el.clientHeight;
+    const k = src.width / w; // device pixels per CSS pixel
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(w * k), height: Math.round(h * k) });
+    const g = c.getContext("2d");
+    g.drawImage(src, 0, 0, c.width, c.height);
+    g.strokeStyle = PINK; g.lineWidth = 2.5 * k; g.lineJoin = g.lineCap = "round"; g.globalAlpha = 0.95;
+    for (const seg of segs) {
+      g.beginPath();
+      seg.forEach((ll, i) => {
+        const p = map.latLngToContainerPoint(ll);
+        i ? g.lineTo(p.x * k, p.y * k) : g.moveTo(p.x * k, p.y * k);
+      });
+      g.stroke();
+    }
+    const url = c.toDataURL("image/jpeg", 0.88);
+    map.remove();
+    showPicture(el, url);
+    try { sessionStorage.setItem(SNAP_KEY + s.garmin_id, url); } catch { /* full: keep it in the page only */ }
+  } catch (e) {
+    // Couldn't read the map back as a picture: keep it live instead.
+    console.warn("Couldn't save the card map as a picture", e);
+    line.addTo(map);
+  }
 }
 
 function renderSessions(sails) {
@@ -386,7 +434,7 @@ function renderSessions(sails) {
     const s = sails.find((x) => String(x.garmin_id) === card.dataset.id);
     card.addEventListener("click", () => ctx.open(s));
     card.addEventListener("keydown", (e) => { if (e.key === "Enter") ctx.open(s); });
-    if (io) io.observe(card); else mountCardMap(s, card.querySelector(".sess-map"));
+    queueCardMap(s, card.querySelector(".sess-map"));
   }
 }
 
@@ -421,5 +469,4 @@ export function renderDashboard(sails, loadTrack, open) {
 // Coming back from a sail: maps that were hidden need to re-measure.
 export function showAgain() {
   if (overview) overview.invalidateSize();
-  for (const { map } of cardMaps.values()) map.invalidateSize();
 }

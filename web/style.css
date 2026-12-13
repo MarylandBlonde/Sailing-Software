@@ -249,6 +249,9 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 }
 .sess-map { height: 200px; background: #e9ebee; cursor: pointer; }
 .sess-map, .sess-map * { cursor: pointer !important; }
+.sess-map { overflow: hidden; position: relative; }
+.sess-pic { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; animation: pic-in .25s ease; }
+@keyframes pic-in { from { opacity: 0; } to { opacity: 1; } }
 #overview-map .leaflet-control-attribution { font-size: 10px; padding: 2px 8px; border-radius: 8px 0 0 0; background: rgba(255,255,255,.75) !important; opacity: 1; }
 .map-credit { margin: 22px 0 0; font-size: 11px; color: var(--muted); text-align: center; }
 .map-credit a { color: inherit; }
