@@ -13,6 +13,10 @@ on:
         type: choice
         default: "no"
         options: ["no", "only sails without it", "redo every sail"]
+      recalc:
+        description: "Instead of syncing, re-read every saved session from its watch file (leaves out pauses)"
+        type: boolean
+        default: false
 
 concurrency:
   group: garmin-sync
@@ -37,7 +41,9 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SINCE: ${{ inputs.since }}
           WEATHER: ${{ inputs.weather }}
+          RECALC: ${{ inputs.recalc }}
         run: |
+          if [ "$RECALC" = "true" ]; then python -m sailing.sync --recalc; exit; fi
           case "$WEATHER" in
             "only sails without it") python -m sailing.sync --weather ;;
             "redo every sail") python -m sailing.sync --weather-all ;;

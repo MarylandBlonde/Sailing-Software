@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
-import { isEditor, initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, confirmBox, toast } from "./edits.js";
+import { isEditor, initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
 
 // Phones and desktops both get the v2 dashboard (style.css lays it out
 // one column on a phone).
@@ -184,7 +184,7 @@ $("sat-btn").onclick = () => {
 };
 updateSatButton();
 
-function drawTrack(points, maxKn) {
+function drawTrack(points, maxKn, pauses = []) {
   if (!map) {
     // No +/- buttons: pinch to zoom on the phone.
     map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 22 });
@@ -198,13 +198,14 @@ function drawTrack(points, maxKn) {
   trackLayer = L.layerGroup().addTo(map);
 
   // Join consecutive points of the same colour band into one line, so a
-  // long sail draws quickly on a phone. Break the line across GPS gaps.
+  // long sail draws quickly on a phone. Break the line across GPS gaps and
+  // pauses (paused time is on the dock or the coach boat, not sailing).
   const BANDS = 40;
   const smooth = smoothSpeeds(points, 10);
   const band = (i) => Math.min(BANDS - 1, Math.floor((smooth[i] / (maxKn || 1)) * BANDS));
   let seg = [0];
   for (let i = 1; i < points.length; i++) {
-    const gap = points[i][0] - points[i - 1][0] > 10;
+    const gap = points[i][0] - points[i - 1][0] > 10 || acrossPause(points[i - 1][0], points[i][0], pauses);
     if (gap || band(i) !== band(seg[0])) {
       if (!gap) seg.push(i);
       flush(seg);
@@ -222,10 +223,33 @@ function drawTrack(points, maxKn) {
   const first = points[0], last = points[points.length - 1];
   L.circleMarker([first[1], first[2]], { radius: 7, color: "#1b8a3a", fillOpacity: 1 }).bindTooltip("Start").addTo(trackLayer);
   L.circleMarker([last[1], last[2]], { radius: 7, color: "#000", fillOpacity: 1 }).bindTooltip("Finish").addTo(trackLayer);
+  // Pause and resume: small round badges, smaller than Start and Finish.
+  for (const [a, b] of pauses) {
+    let before = null, after = null;
+    for (const p of points) {
+      if (p[0] <= a) before = p;
+      else if (p[0] >= b) { after = p; break; }
+    }
+    if (before) pauseMarker(before, "pause", `Paused ${fmtClock(a, b)}`);
+    if (after) pauseMarker(after, "resume", "Resumed");
+  }
   trackBounds = L.latLngBounds(points.map((p) => [p[1], p[2]]));
   map.invalidateSize();
   fitTrack();
 }
+
+const PAUSE_ICONS = {
+  pause: '<svg viewBox="0 0 14 14" width="14" height="14"><circle cx="7" cy="7" r="6" fill="#fff" stroke="#e08a00" stroke-width="2"/><path d="M5.3 4.5v5M8.7 4.5v5" stroke="#1b2733" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  resume: '<svg viewBox="0 0 14 14" width="14" height="14"><circle cx="7" cy="7" r="6" fill="#fff" stroke="#1b8a3a" stroke-width="2"/><path d="M5.6 4.4v5.2L9.6 7z" fill="#1b2733"/></svg>',
+};
+function pauseMarker(p, kind, label) {
+  L.marker([p[1], p[2]], {
+    icon: L.divIcon({ className: "", html: PAUSE_ICONS[kind], iconSize: [14, 14], iconAnchor: [7, 7] }),
+    keyboard: false,
+  }).bindTooltip(label).addTo(trackLayer);
+}
+// "for 25 min" for a pause from a to b seconds
+function fmtClock(a, b) { return `for ${fmtDuration(Math.max(60, b - a))}`; }
 
 // Fit the course into the part of the map the panels don't cover.
 function fitTrack() {
@@ -335,14 +359,14 @@ document.addEventListener("trim-request", async (e) => {
   });
   if (!ok) return document.dispatchEvent(new Event("trim-cancel"));
   try {
-    await saveEdit(id, { cuts, ...statsAfterCuts(raw, current.track.points, cuts) });
+    await saveEdit(id, { cuts, ...statsAfterCuts(raw, current.track.points, cuts, current.track.pauses) });
   } catch (err) { return toast(`Couldn't save the cut: ${err.message}`); }
   forgetSail(id);
   refreshSails();
   await showSail(id);
   toast(`Cut ${fmtCut(to - from)} from this session`, async () => {
     const prev = before.cuts || [];
-    await saveEdit(id, { cuts: prev, ...(prev.length ? statsAfterCuts(raw, current.track.points, prev) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
+    await saveEdit(id, { cuts: prev, ...(prev.length ? statsAfterCuts(raw, current.track.points, prev, current.track.pauses) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
     forgetSail(id);
     refreshSails();
     showSail(id);
@@ -372,7 +396,7 @@ async function showSail(id) {
       ["Max", `${maxKn.toFixed(1)} kn`],
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
     updatePeek(); // before drawing, so the course is fitted above the stats
-    drawTrack(points, maxKn);
+    drawTrack(points, maxKn, track.pauses || []);
     document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map, canEdit: canEdit() } }));
   } catch (e) {
     $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;

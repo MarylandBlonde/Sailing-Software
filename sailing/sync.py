@@ -5,6 +5,7 @@ Run by the scheduled GitHub Action, or by hand:
     python -m sailing.sync              # look back 14 days
     python -m sailing.sync --since 2024-01-01
     python -m sailing.sync --weather    # add wind and weather to older sails
+    python -m sailing.sync --recalc     # re-read saved .fit files (e.g. to leave out pauses)
 
 Needs these environment variables (GitHub secrets in the Action):
     GARMIN_EMAIL, GARMIN_PASSWORD, SUPABASE_URL, SUPABASE_SECRET_KEY
@@ -20,7 +21,7 @@ import os
 import zipfile
 from datetime import date, datetime, timedelta
 
-from .fit_reader import Sail, TrackPoint, read_sail
+from .fit_reader import Sail, TrackPoint, haversine_m, read_sail
 from .maneuvers import detect_maneuvers
 from .speed import max_sustained_kn
 from .supabase_store import SupabaseStore
@@ -52,9 +53,12 @@ def track_json(sail: Sail, extras: dict | None = None) -> bytes:
     """Compact track for the app: one row per second.
 
     Each row is [seconds since start, lat, lon, speed in knots, heading in degrees].
+    "pauses" lists when the watch was paused, [[from, to], ...] in the same
+    seconds; there are no points inside them.
     `extras` (weather, maneuvers) are added as top-level keys.
     """
     t0 = sail.points[0].time
+    sec = lambda t: round((t - t0).total_seconds())
     rows = [
         [
             round((p.time - t0).total_seconds()),
@@ -65,7 +69,12 @@ def track_json(sail: Sail, extras: dict | None = None) -> bytes:
         ]
         for p in sail.points
     ]
-    doc = {"start_time": t0.isoformat(), "fields": ["t", "lat", "lon", "kn", "hdg"], "points": rows}
+    doc = {
+        "start_time": t0.isoformat(),
+        "fields": ["t", "lat", "lon", "kn", "hdg"],
+        "points": rows,
+        "pauses": [[sec(a), sec(b)] for a, b in sail.pauses],
+    }
     doc.update(extras or {})
     return json.dumps(doc, separators=(",", ":")).encode()
 
@@ -93,8 +102,19 @@ def weather_extras(points: list[TrackPoint], get_json=None) -> dict:
         weather = None
     wind = (weather or {}).get("wind") or {}
     wind_from = wind.get("from_deg")
+    return {
+        "weather": weather,
+        "wind_from": wind_from,
+        # "measured" when wind_from came from a station or weather model,
+        # "guessed" when tacks/gybes were labelled from the track shape alone.
+        "wind_from_source": wind.get("source") or "guessed",
+        "maneuvers": maneuver_rows(points, wind_from),
+    }
+
+
+def maneuver_rows(points: list[TrackPoint], wind_from: float | None) -> list[dict]:
     t0 = points[0].time
-    maneuvers = [
+    return [
         {
             "t": round((m.time - t0).total_seconds()),
             "lat": round(m.lat, 6),
@@ -105,14 +125,6 @@ def weather_extras(points: list[TrackPoint], get_json=None) -> dict:
         }
         for m in detect_maneuvers(points, wind_from=wind_from)
     ]
-    return {
-        "weather": weather,
-        "wind_from": wind_from,
-        # "measured" when wind_from came from a station or weather model,
-        # "guessed" when tacks/gybes were labelled from the track shape alone.
-        "wind_from_source": wind.get("source") or "guessed",
-        "maneuvers": maneuvers,
-    }
 
 
 def sail_row(garmin_id: int, activity: dict, sail: Sail) -> dict:
@@ -258,13 +270,105 @@ def refresh_weather(redo_all: bool = False) -> int:
     return done
 
 
+def _overlap(a: float, b: float, c: float, d: float) -> float:
+    return max(0.0, min(b, d) - max(a, c))
+
+
+def stats_after_cuts(row: dict, doc: dict, cuts: list) -> dict:
+    """A session's time, distance and average speed with your cuts left out.
+
+    Same sums as statsAfterCuts in web/edits.js (keep them in step): paused
+    time inside a cut isn't taken off twice, and the jump across a pause
+    isn't counted as distance.
+    """
+    pts = [p for p in doc["points"] if p[1] is not None]
+    pauses = doc.get("pauses") or []
+    if not pts:
+        return {}
+    first, last = pts[0][0], pts[-1][0]
+    cut_s = 0.0
+    for a, b in cuts:
+        ca, cb = max(a, first), min(b, last)
+        if cb > ca:
+            cut_s += (cb - ca) - sum(_overlap(ca, cb, pa, pb) for pa, pb in pauses)
+    in_cut = lambda t: any(a <= t <= b for a, b in cuts)
+    across_pause = lambda t1, t2: any(pa < t2 and pb > t1 for pa, pb in pauses)
+    cut_m = all_m = 0.0
+    for p, q in zip(pts, pts[1:]):
+        if across_pause(p[0], q[0]):
+            continue
+        d = haversine_m(p[1], p[2], q[1], q[2])
+        all_m += d
+        if in_cut(p[0]) or in_cut(q[0]):
+            cut_m += d
+    orig_dur = row.get("duration_s") or (last - first)
+    orig_dist = row.get("distance_m") or all_m
+    duration_s = max(0.0, orig_dur - cut_s)
+    distance_m = max(0.0, orig_dist - (cut_m * orig_dist / all_m if all_m else 0))
+    avg = distance_m / duration_s * 3600 / 1852 if duration_s else 0
+    return {"duration_s": duration_s, "distance_m": distance_m, "avg_speed_kn": avg}
+
+
+def recalc(store: SupabaseStore | None = None) -> int:
+    """Re-read every saved .fit file with today's rules, e.g. to leave out
+    pauses (time on the dock or the coach boat). Keeps the saved weather
+    and your cuts; redoes the numbers that depend on them."""
+    if store is None:
+        for name in ("SUPABASE_URL", "SUPABASE_SECRET_KEY"):
+            if not os.environ.get(name):
+                raise SystemExit(f"Missing setting: {name}")
+        store = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+    edits = {int(e["garmin_id"]): e for e in store.list_edits()}
+    done = 0
+    for row in store.list_sails("garmin_id,name,fit_path,track_path,duration_s"):
+        gid = int(row["garmin_id"])
+        try:
+            fit = row.get("fit_path") and store.download("fit-files", row["fit_path"])
+            if not fit:
+                log.warning("No .fit file saved for %s, skipping", gid)
+                continue
+            sail = read_sail(fit)
+            if not sail.points:
+                continue
+            old_raw = store.download("tracks", row["track_path"])
+            old = json.loads(old_raw) if old_raw else {}
+            extras = {k: old[k] for k in ("weather", "wind_from", "wind_from_source") if k in old}
+            extras["maneuvers"] = maneuver_rows(sail.points, old.get("wind_from"))
+            data = track_json(sail, extras)
+            store.upload("tracks", row["track_path"], data, "application/json")
+            numbers = {
+                "duration_s": sail.duration_s,
+                "distance_m": sail.distance_m,
+                "avg_speed_kn": sail.avg_speed_kn,
+                "max_speed_kn": max_sustained_kn(sail.points),
+            }
+            store.update_sail(gid, numbers)
+            edit = edits.get(gid)
+            if edit and edit.get("cuts"):
+                store.update_edit(gid, stats_after_cuts(numbers, json.loads(data), edit["cuts"]))
+            paused = sum((b - a).total_seconds() for a, b in sail.pauses)
+            log.info(
+                "Recalculated %s (%s): %d pause(s), %.0f min paused; time %.0f -> %.0f min",
+                gid, row.get("name"), len(sail.pauses), paused / 60,
+                (row.get("duration_s") or 0) / 60, (sail.duration_s or 0) / 60,
+            )
+            done += 1
+        except Exception:
+            log.exception("Couldn't recalculate %s", gid)
+    return done
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--since", type=date.fromisoformat, help="first date to check (YYYY-MM-DD)")
     parser.add_argument("--weather", action="store_true", help="add wind and weather to saved sails that lack it")
     parser.add_argument("--weather-all", action="store_true", help="re-fetch wind and weather for every saved sail")
+    parser.add_argument("--recalc", action="store_true", help="re-read every saved .fit file (leaves out pauses)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if args.recalc:
+        log.info("Done: %d session(s) recalculated", recalc())
+        return
     if args.weather or args.weather_all:
         log.info("Done: weather added to %d sail(s)", refresh_weather(redo_all=args.weather_all))
         return

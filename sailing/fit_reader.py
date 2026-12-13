@@ -49,6 +49,9 @@ class Sail:
     avg_speed_kn: float | None
     max_speed_kn: float | None
     points: list[TrackPoint] = field(default_factory=list)
+    # Times the watch was paused: [(paused at, resumed at), ...]. Paused time
+    # is time on the dock or the coach boat, so it isn't counted as sailing.
+    pauses: list[tuple[datetime, datetime]] = field(default_factory=list)
 
     @property
     def bounds(self) -> tuple[float, float, float, float]:
@@ -94,9 +97,36 @@ def _fill_headings(points: list[TrackPoint], lookahead: int = 3) -> None:
         if j == i or p.speed_kn is None or p.speed_kn < MIN_SPEED_FOR_HEADING_KN:
             continue
         q = points[j]
+        if (q.time - p.time).total_seconds() > lookahead * 3:
+            continue  # a pause or GPS gap in between: no honest heading
         if haversine_m(p.lat, p.lon, q.lat, q.lon) < 1.0:
             continue
         p.heading_deg = bearing_deg(p.lat, p.lon, q.lat, q.lon)
+
+
+STOP_EVENTS = {"stop", "stop_all", "stop_disable", "stop_disable_all"}
+
+
+def find_pauses(timer_events: list[tuple[datetime, str]]) -> list[tuple[datetime, datetime]]:
+    """Pauses from the watch's timer events: each stop followed by a start.
+
+    The final stop (pressing save) has no start after it, so it isn't a pause.
+    """
+    pauses = []
+    stopped_at = None
+    for time, kind in sorted(timer_events, key=lambda e: e[0]):
+        if kind in STOP_EVENTS:
+            if stopped_at is None:
+                stopped_at = time
+        elif kind == "start" and stopped_at is not None:
+            if time > stopped_at:
+                pauses.append((stopped_at, time))
+            stopped_at = None
+    return pauses
+
+
+def in_pause(time: datetime, pauses: list[tuple[datetime, datetime]]) -> bool:
+    return any(a < time < b for a, b in pauses)
 
 
 def read_sail(source: str | Path | bytes) -> Sail:
@@ -104,6 +134,7 @@ def read_sail(source: str | Path | bytes) -> Sail:
     session: dict = {}
     activity_name = device = None
     points: list[TrackPoint] = []
+    timer_events: list[tuple[datetime, str]] = []
 
     fit_input = io.BytesIO(source) if isinstance(source, bytes) else str(source)
     with fitdecode.FitReader(fit_input) as reader:
@@ -129,6 +160,9 @@ def read_sail(source: str | Path | bytes) -> Sail:
                         temperature_c=_get(frame, "temperature"),
                     )
                 )
+            elif frame.name == "event":
+                if _get(frame, "event") == "timer" and _get(frame, "timestamp") is not None:
+                    timer_events.append((_get(frame, "timestamp"), str(_get(frame, "event_type"))))
             elif frame.name == "session":
                 session = {f.name: f.value for f in frame.fields if f.value is not None}
             elif frame.name == "sport":
@@ -136,6 +170,9 @@ def read_sail(source: str | Path | bytes) -> Sail:
             elif frame.name == "file_id" and device is None:
                 device = _get(frame, "garmin_product") or _get(frame, "product")
 
+    pauses = find_pauses(timer_events)
+    # Some watches keep logging a few points while paused; leave them out.
+    points = [p for p in points if not in_pause(p.time, pauses)]
     _fill_headings(points)
 
     start = session.get("start_time") or (points[0].time if points else None)
@@ -145,11 +182,13 @@ def read_sail(source: str | Path | bytes) -> Sail:
         device=str(device) if device is not None else None,
         start_time=start,
         end_time=end,
-        duration_s=session.get("total_elapsed_time"),
+        # Timer time leaves out pauses; elapsed time would count them.
+        duration_s=session.get("total_timer_time") or session.get("total_elapsed_time"),
         distance_m=session.get("total_distance"),
         avg_speed_kn=_knots(session.get("enhanced_avg_speed") or session.get("avg_speed")),
         max_speed_kn=_knots(session.get("enhanced_max_speed") or session.get("max_speed")),
         points=points,
+        pauses=pauses,
     )
 
 

@@ -94,16 +94,26 @@ function meters(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+// True when the watch was paused somewhere between times a and b.
+export const acrossPause = (a, b, pauses) => (pauses || []).some(([pa, pb]) => pa < b && pb > a);
+const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
+
 // The sail's time, distance and average speed with the cuts left out.
-// Time: the original time minus the cut stretches. Distance: the original
+// Time: the original time (pauses already left out) minus the cut stretches,
+// not counting paused time inside a cut twice. Distance: the original
 // distance minus what was covered inside the cuts (from the GPS points).
-export function statsAfterCuts(sail, rawPoints, cuts) {
+// stats_after_cuts in sailing/sync.py does the same sums: keep them in step.
+export function statsAfterCuts(sail, rawPoints, cuts, pauses = []) {
   const pts = rawPoints.filter((p) => p[1] != null);
   const first = pts[0]?.[0] ?? 0, last = pts[pts.length - 1]?.[0] ?? 0;
   let cutS = 0;
-  for (const [a, b] of cuts) cutS += Math.max(0, Math.min(b, last) - Math.max(a, first));
+  for (const [a, b] of cuts) {
+    const ca = Math.max(a, first), cb = Math.min(b, last);
+    if (cb > ca) cutS += cb - ca - pauses.reduce((sum, [pa, pb]) => sum + overlap(ca, cb, pa, pb), 0);
+  }
   let cutM = 0, allM = 0;
   for (let i = 1; i < pts.length; i++) {
+    if (acrossPause(pts[i - 1][0], pts[i][0], pauses)) continue; // the walk or ride while paused
     const d = meters(pts[i - 1], pts[i]);
     allM += d;
     if (inCut(pts[i - 1][0], cuts) || inCut(pts[i][0], cuts)) cutM += d;
