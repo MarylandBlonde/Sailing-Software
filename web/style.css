@@ -374,3 +374,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .sess-more { top: 6px; bottom: auto; right: 6px; }
 }
 .sess-map.drawing > * { opacity: 0; }
+
+/* Pause and resume badges on the sail map: hover or tap one to light up its partner */
+.pause-badge svg { display: block; transition: transform .15s ease, filter .15s ease; }
+.pause-badge.lit svg { transform: scale(1.7); filter: drop-shadow(0 0 3px rgba(0, 0, 0, .45)); }
