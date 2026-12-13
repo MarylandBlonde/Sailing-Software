@@ -86,3 +86,10 @@ def test_sample_sail_with_measured_wind():
     sail = read_sail(SAMPLE)
     kinds = [m.kind for m in detect_maneuvers(sail.points, wind_from=4)]
     assert kinds == ["turn", "turn", "turn", "tack", "tack", "gybe"]
+
+
+def test_mark_sits_on_the_bend():
+    # 60 s straight, then a 90 degree turn taking 9 s: the bend is around second 64.
+    points = synthetic_track([(45, 60), (315, 60)])
+    (m,) = detect_maneuvers(points, wind_from=0)
+    assert 61 <= m.index <= 67
