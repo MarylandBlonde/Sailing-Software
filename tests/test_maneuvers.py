@@ -78,3 +78,11 @@ def test_finds_the_big_turns_in_the_sample_sail():
     # The turn back west just before 21:54 swings through north.
     big = max(found, key=lambda m: abs(m.turn_deg))
     assert big.time.strftime("%H:%M") == "21:53" and big.turn_deg < -120
+
+
+def test_sample_sail_with_measured_wind():
+    # NOAA Annapolis station 8575512 measured wind from about 4 degrees (north),
+    # 3 to 4 knots, during this sail on 2026-10-23.
+    sail = read_sail(SAMPLE)
+    kinds = [m.kind for m in detect_maneuvers(sail.points, wind_from=4)]
+    assert kinds == ["turn", "turn", "turn", "tack", "tack", "gybe"]
