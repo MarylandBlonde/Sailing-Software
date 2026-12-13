@@ -39,6 +39,12 @@ class SupabaseStore:
         )
         return {row["garmin_id"] for row in resp.json()}
 
+    def list_sails(self, columns: str = "*") -> list[dict]:
+        resp = self._check(
+            self.session.get(f"{self.url}/rest/v1/sails", params={"select": columns}, timeout=self.timeout)
+        )
+        return resp.json()
+
     def upsert_sail(self, row: dict) -> None:
         self._check(
             self.session.post(

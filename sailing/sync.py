@@ -4,6 +4,7 @@ Run by the scheduled GitHub Action, or by hand:
 
     python -m sailing.sync              # look back 14 days
     python -m sailing.sync --since 2024-01-01
+    python -m sailing.sync --weather    # add wind and weather to older sails
 
 Needs these environment variables (GitHub secrets in the Action):
     GARMIN_EMAIL, GARMIN_PASSWORD, SUPABASE_URL, SUPABASE_SECRET_KEY
@@ -17,9 +18,10 @@ import json
 import logging
 import os
 import zipfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from .fit_reader import Sail, read_sail
+from .fit_reader import Sail, TrackPoint, read_sail
+from .maneuvers import detect_maneuvers
 from .supabase_store import SupabaseStore
 
 log = logging.getLogger("sync")
@@ -45,10 +47,11 @@ def fit_from_zip(data: bytes) -> bytes:
     raise ValueError("No .fit file in Garmin download")
 
 
-def track_json(sail: Sail) -> bytes:
+def track_json(sail: Sail, extras: dict | None = None) -> bytes:
     """Compact track for the app: one row per second.
 
     Each row is [seconds since start, lat, lon, speed in knots, heading in degrees].
+    `extras` (weather, maneuvers) are added as top-level keys.
     """
     t0 = sail.points[0].time
     rows = [
@@ -62,7 +65,53 @@ def track_json(sail: Sail) -> bytes:
         for p in sail.points
     ]
     doc = {"start_time": t0.isoformat(), "fields": ["t", "lat", "lon", "kn", "hdg"], "points": rows}
+    doc.update(extras or {})
     return json.dumps(doc, separators=(",", ":")).encode()
+
+
+def points_from_track(doc: dict) -> list[TrackPoint]:
+    """Turn a saved track JSON back into points (for adding weather later)."""
+    t0 = datetime.fromisoformat(doc["start_time"])
+    return [
+        TrackPoint(time=t0 + timedelta(seconds=t), lat=lat, lon=lon, speed_kn=kn, heading_deg=hdg)
+        for t, lat, lon, kn, hdg in doc["points"]
+    ]
+
+
+def weather_extras(points: list[TrackPoint], get_json=None) -> dict:
+    """Wind and weather for the sail, plus tacks and gybes labelled with that wind.
+
+    Never raises: a sail is still worth saving without weather.
+    """
+    from .weather import http_get_json, sail_weather
+
+    try:
+        weather = sail_weather(points, get_json or http_get_json)
+    except Exception:
+        log.exception("Couldn't get weather")
+        weather = None
+    wind = (weather or {}).get("wind") or {}
+    wind_from = wind.get("from_deg")
+    t0 = points[0].time
+    maneuvers = [
+        {
+            "t": round((m.time - t0).total_seconds()),
+            "lat": round(m.lat, 6),
+            "lon": round(m.lon, 6),
+            "hdg_before": round(m.heading_before),
+            "turn": round(m.turn_deg),
+            "type": m.kind,
+        }
+        for m in detect_maneuvers(points, wind_from=wind_from)
+    ]
+    return {
+        "weather": weather,
+        "wind_from": wind_from,
+        # "measured" when wind_from came from a station or weather model,
+        # "guessed" when tacks/gybes were labelled from the track shape alone.
+        "wind_from_source": wind.get("source") or "guessed",
+        "maneuvers": maneuvers,
+    }
 
 
 def sail_row(garmin_id: int, activity: dict, sail: Sail) -> dict:
@@ -159,7 +208,7 @@ def sync(since: date) -> int:
                 log.warning("Sail %s has no GPS points, skipping", garmin_id)
                 continue
             store.upload("fit-files", f"{garmin_id}.fit", fit, "application/octet-stream")
-            store.upload("tracks", f"{garmin_id}.json", track_json(sail), "application/json")
+            store.upload("tracks", f"{garmin_id}.json", track_json(sail, weather_extras(sail.points)), "application/json")
             store.upsert_sail(sail_row(garmin_id, activity, sail))
             added += 1
             log.info("Saved sail %s (%s, %s)", garmin_id, activity.get("activityName"), sail.start_time)
@@ -168,11 +217,45 @@ def sync(since: date) -> int:
     return added
 
 
+def refresh_weather(redo_all: bool = False) -> int:
+    """Add wind and weather to sails saved before this feature existed."""
+    for name in ("SUPABASE_URL", "SUPABASE_SECRET_KEY"):
+        if not os.environ.get(name):
+            raise SystemExit(f"Missing setting: {name}")
+    store = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+    done = 0
+    for row in store.list_sails("garmin_id,name,track_path"):
+        path = row.get("track_path")
+        raw = path and store.download("tracks", path)
+        if not raw:
+            continue
+        doc = json.loads(raw)
+        if doc.get("weather") and not redo_all:
+            continue
+        points = points_from_track(doc)
+        if not points:
+            continue
+        doc.update(weather_extras(points))
+        store.upload("tracks", path, json.dumps(doc, separators=(",", ":")).encode(), "application/json")
+        wind = (doc["weather"] or {}).get("wind") or {}
+        log.info(
+            "Weather for %s (%s): wind %s kn from %s, %d maneuvers",
+            row["garmin_id"], row.get("name"), wind.get("avg_kn"), wind.get("from_text"), len(doc["maneuvers"]),
+        )
+        done += 1
+    return done
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--since", type=date.fromisoformat, help="first date to check (YYYY-MM-DD)")
+    parser.add_argument("--weather", action="store_true", help="add wind and weather to saved sails that lack it")
+    parser.add_argument("--weather-all", action="store_true", help="re-fetch wind and weather for every saved sail")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if args.weather or args.weather_all:
+        log.info("Done: weather added to %d sail(s)", refresh_weather(redo_all=args.weather_all))
+        return
     since = args.since or date.today() - timedelta(days=14)
     added = sync(since)
     log.info("Done: %d new sail(s) saved", added)
