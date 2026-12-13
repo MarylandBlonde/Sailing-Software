@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
-import { initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, confirmBox, toast } from "./edits.js";
+import { isEditor, initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, confirmBox, toast } from "./edits.js";
 
 // Wide screens (desktop) get the v2 dashboard; phones keep the simple list.
 const desktop = window.matchMedia("(min-width: 900px)");
@@ -180,8 +180,16 @@ async function loadTrack(sail) {
 
 // Settings page (choices are saved on this phone by basemap.js).
 
-function showSettings() {
+async function showSettings() {
   show("settings-view", "Settings");
+  // Who is signed in, and whether it's the admin (edit) login.
+  const { data } = await supabase.auth.getSession();
+  const email = data.session?.user?.email || "";
+  const admin = isEditor(email);
+  const id = email.endsWith(`@${ID_DOMAIN}`) ? email.split("@")[0].replace(/\.admin$/, "") : email;
+  $("account-id").textContent = `Signed in as ${id.charAt(0).toUpperCase()}${id.slice(1)}`;
+  $("account-badge").textContent = admin ? "Admin" : "View only";
+  $("account-badge").classList.toggle("admin", admin);
   for (const r of document.querySelectorAll('input[name="source"]')) {
     r.checked = r.value === getSetting("source");
     r.onchange = () => saveSetting("source", r.value);
