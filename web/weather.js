@@ -73,10 +73,38 @@ const icon = (kind, size = 26) => `<svg viewBox="0 0 24 24" width="${size}" heig
 // The arrow is drawn pointing down (south), which is the way a north wind
 // blows, so rotating it by the "from" direction makes it point downwind.
 const windArrow = (fromDeg) =>
-  `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="transform:rotate(${fromDeg ?? 0}deg)">` +
+  `<svg class="wx-wind" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="transform:rotate(${fromDeg ?? 0}deg)">` +
   '<path d="M12 3v16M6.5 13.5L12 20l5.5-6.5" fill="none" stroke="#0b3d5c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+// Wind direction at `t` seconds into the sail: a blend of the station readings
+// within 9 minutes, nearer ones counting more (the same rule the sync uses to
+// label tacks and gybes). Falls back to the sail's average.
+const WIND_WINDOW_S = 9 * 60;
+export function windAt(wind, t) {
+  if (!wind) return null;
+  let x = 0, y = 0;
+  for (const [st, , deg] of wind.samples || []) {
+    const w = 1 - Math.abs(t - st) / WIND_WINDOW_S;
+    if (deg == null || w <= 0) continue;
+    x += w * Math.sin((deg * Math.PI) / 180);
+    y += w * Math.cos((deg * Math.PI) / 180);
+  }
+  if (Math.abs(x) < 1e-9 && Math.abs(y) < 1e-9) return wind.from_deg ?? null;
+  return Math.round(((Math.atan2(x, y) * 180) / Math.PI + 360) % 360);
+}
+
+// While scrubbing the speed timeline, turn the wind arrows to the wind at that
+// moment; when the scrubber is let go, go back to the average for the sail.
+let currentWind = null;
+document.addEventListener("timeline-hover", (e) => {
+  if (!currentWind || currentWind.from_deg == null) return;
+  const t = e.detail && e.detail.t;
+  const deg = t == null ? currentWind.from_deg : windAt(currentWind, t);
+  for (const svg of document.querySelectorAll("svg.wx-wind")) svg.style.transform = `rotate(${deg}deg)`;
+});
+
 function renderWeatherButton(btn, track) {
+  currentWind = (track.weather && track.weather.wind) || null;
   const w = track.weather;
   btn.hidden = false;
   const kind = skyKind(w && w.sky);

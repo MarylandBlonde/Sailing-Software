@@ -206,6 +206,8 @@ function render(root, points, map, canEdit = false, pauses = []) {
   }
   function setHover(i) {
     hover = i;
+    // Lets other parts of the page (the wind arrow) follow the scrubber.
+    document.dispatchEvent(new CustomEvent("timeline-hover", { detail: { t: i === null ? null : points[i][0] } }));
     if (i === null) boat.remove();
     else {
       boat.setLatLng([points[i][1], points[i][2]]).addTo(map);
