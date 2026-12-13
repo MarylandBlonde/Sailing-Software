@@ -8,6 +8,7 @@ const KN_PER_MPS = 3600 / 1852;
 let map = null;
 let trackLayer = null;
 let sailsCache = null;
+let trackBounds = null;
 
 // Speed colours: a smooth blue -> teal -> green -> yellow -> red scale,
 // relative to this sail's top speed.
@@ -43,7 +44,8 @@ export function smoothSpeeds(points, windowS = 10) {
 
 function show(view, title) {
   for (const id of ["signin-view", "list-view", "sail-view"]) $(id).hidden = id !== view;
-  $("back").hidden = view !== "sail-view";
+  // The sail view is a full-screen map with its own floating buttons.
+  document.querySelector("header").hidden = view === "sail-view";
   $("signout").hidden = view === "signin-view";
   $("title").textContent = title;
 }
@@ -128,10 +130,12 @@ async function loadTrack(sail) {
 
 function drawTrack(points, maxKn) {
   if (!map) {
+    // No +/- buttons: pinch to zoom on the phone.
     map = L.map("map", { zoomControl: false, preferCanvas: true });
-    L.control.zoom({ position: "bottomright" }).addTo(map);
+    // OpenStreetMap's licence needs its credit on the map; the "Leaflet" part doesn't.
+    map.attributionControl.setPrefix(false);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
+      attribution: "&copy; OpenStreetMap",
       maxZoom: 19,
     }).addTo(map);
   }
@@ -163,8 +167,64 @@ function drawTrack(points, maxKn) {
   const first = points[0], last = points[points.length - 1];
   L.circleMarker([first[1], first[2]], { radius: 7, color: "#1b8a3a", fillOpacity: 1 }).bindTooltip("Start").addTo(trackLayer);
   L.circleMarker([last[1], last[2]], { radius: 7, color: "#000", fillOpacity: 1 }).bindTooltip("Finish").addTo(trackLayer);
+  trackBounds = L.latLngBounds(points.map((p) => [p[1], p[2]]));
   map.invalidateSize();
-  map.fitBounds(points.map((p) => [p[1], p[2]]), { padding: [24, 24] });
+  fitTrack();
+}
+
+// Fit the course into the part of the map the panels don't cover.
+function fitTrack() {
+  if (!map || !trackBounds) return;
+  const sheetH = $("sheet").classList.contains("open") ? $("sheet").offsetHeight : $("sheet-handle").offsetHeight;
+  map.fitBounds(trackBounds, { paddingTopLeft: [24, 72], paddingBottomRight: [24, sheetH + 24] });
+}
+
+// Pull-up panel: tap the handle, or drag it up or down.
+function setSheet(open) {
+  const sheet = $("sheet");
+  sheet.style.transform = "";
+  sheet.classList.toggle("open", open);
+  $("sheet-handle").setAttribute("aria-expanded", open);
+  $("sheet-handle").setAttribute("aria-label", open ? "Hide speed timeline" : "Show speed timeline");
+  // Opening can cover the course, so move the map up if it would be hidden.
+  if (open && map && trackBounds) {
+    const visible = L.latLngBounds(
+      map.containerPointToLatLng([0, 0]),
+      map.containerPointToLatLng([map.getSize().x, map.getSize().y - sheet.offsetHeight])
+    );
+    if (!visible.contains(trackBounds)) fitTrack();
+  }
+}
+
+function initSheet() {
+  const sheet = $("sheet"), handle = $("sheet-handle");
+  let startY = null, moved = 0, wasOpen = false;
+  const closedOffset = () => sheet.offsetHeight - handle.offsetHeight;
+  handle.addEventListener("pointerdown", (e) => {
+    startY = e.clientY; moved = 0; wasOpen = sheet.classList.contains("open");
+    handle.setPointerCapture(e.pointerId);
+    sheet.classList.add("dragging");
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (startY === null) return;
+    moved = e.clientY - startY;
+    const base = wasOpen ? 0 : closedOffset();
+    const y = Math.max(0, Math.min(closedOffset(), base + moved));
+    sheet.style.transform = `translateY(${y}px)`;
+  });
+  const end = () => {
+    if (startY === null) return;
+    startY = null;
+    sheet.classList.remove("dragging");
+    // A tap toggles; a drag goes the way you pulled it.
+    if (Math.abs(moved) < 8) setSheet(!wasOpen);
+    else setSheet(moved < 0);
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  handle.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSheet(!sheet.classList.contains("open")); }
+  });
 }
 
 async function showSail(id) {
@@ -172,10 +232,9 @@ async function showSail(id) {
   const sail = sails.find((s) => String(s.garmin_id) === id);
   if (!sail) return showList();
   show("sail-view", sail.name || "Sail");
-  $("sail-stats").innerHTML = "<span>Loading track…</span>";
-  $("legend").replaceChildren();
+  $("sail-stats").innerHTML = `<div class="stats-msg">Loading track…</div>`;
   $("timeline").replaceChildren();
-  $("conditions").replaceChildren();
+  setSheet(false);
   try {
     const track = await loadTrack(sail);
     const points = track.points; // [seconds, lat, lon, knots, heading]
@@ -186,12 +245,12 @@ async function showSail(id) {
       ["Distance", fmtNm(sail.distance_m)],
       ["Avg", `${(sail.avg_speed_kn ?? 0).toFixed(1)} kn`],
       ["Max", `${maxKn.toFixed(1)} kn`],
-    ].map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join("");
-    const stops = [0, 0.25, 0.5, 0.75, 1].map((t) => speedColor(t * maxKn, maxKn)).join(",");
-    $("legend").innerHTML = `0 kn <div class="bar" style="background:linear-gradient(to right,${stops})"></div> ${maxKn.toFixed(1)} kn`;
+    ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
     document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map } }));
   } catch (e) {
-    $("sail-stats").textContent = `Couldn't load this track: ${e.message}`;
+    $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;
+    $("sail-stats").firstChild.textContent = `Couldn't load this track: ${e.message}`;
+    setSheet(true);
   }
 }
 
@@ -206,6 +265,7 @@ async function route() {
 
 $("signin-form").addEventListener("submit", signIn);
 $("back").onclick = () => (location.hash = "");
+initSheet();
 $("signout").onclick = async () => {
   await supabase.auth.signOut();
   sailsCache = null;
