@@ -114,3 +114,18 @@ def test_missing_secrets_named(monkeypatch):
     with pytest.raises(SystemExit, match="GARMIN_PASSWORD") as e:
         check_env()
     assert "GARMIN_EMAIL" not in str(e.value)
+
+
+def test_key_problem():
+    import base64
+
+    from sailing.sync import key_problem
+
+    def jwt(role):
+        body = base64.urlsafe_b64encode(json.dumps({"role": role}).encode()).decode().rstrip("=")
+        return f"eyJhbGciOiJIUzI1NiJ9.{body}.sig"
+
+    assert key_problem("sb_secret_abc") is None
+    assert "publishable" in key_problem("sb_publishable_abc")
+    assert "anon" in key_problem(jwt("anon"))
+    assert key_problem(jwt("service_role")) is None
