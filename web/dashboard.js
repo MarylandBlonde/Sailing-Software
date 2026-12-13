@@ -431,7 +431,7 @@ function renderSessions(sails) {
           <span class="sess-line">${ICON.clock}<span>${dur(s.duration_s)}</span></span>
           <span class="sess-line">${ICON.ruler}<span>${nm(s.distance_m)}</span></span>
         </div>
-        ${ctx.remove ? `<button class="sess-more" aria-label="More for this sail" aria-haspopup="menu">${ICON.dots}</button>` : ""}
+        ${ctx.remove ? `<button class="sess-more" aria-label="More for this session" aria-haspopup="menu">${ICON.dots}</button>` : ""}
       </div>
     </article>`;
   }).join("");

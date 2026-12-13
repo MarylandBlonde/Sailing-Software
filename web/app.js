@@ -78,7 +78,7 @@ async function showDashboard() {
     $("dash-view").scrollTop = dashScroll;
   } catch (e) {
     $("dash-empty").hidden = false;
-    $("dash-empty").textContent = `Couldn't load sails: ${e.message}`;
+    $("dash-empty").textContent = `Couldn't load sessions: ${e.message}`;
   }
 }
 
@@ -154,7 +154,7 @@ async function showList() {
     );
     $("list-status").textContent = sails.length ? "" : "No sails yet. They appear here after the next sync.";
   } catch (e) {
-    $("list-status").textContent = `Couldn't load sails: ${e.message}`;
+    $("list-status").textContent = `Couldn't load sessions: ${e.message}`;
   }
 }
 
@@ -315,8 +315,8 @@ function refreshSails() { sailsCache = applyEdits(sailsRaw); }
 
 async function removeSail(s) {
   const ok = await confirmBox({
-    title: "Remove this sail?",
-    text: `${ymd(new Date(s.start_time))} will disappear from your sails, stats and calendar. New syncs won't bring it back.`,
+    title: "Remove this session?",
+    text: `${ymd(new Date(s.start_time))} will disappear from your sessions, stats and calendar. New syncs won't bring it back.`,
     ok: "Remove",
   });
   if (!ok) return;
@@ -325,7 +325,7 @@ async function removeSail(s) {
   } catch (e) { return toast(`Couldn't remove it: ${e.message}`); }
   refreshSails();
   await showDashboard();
-  toast("Sail removed", async () => {
+  toast("Session removed", async () => {
     await saveEdit(s.garmin_id, { removed: false });
     refreshSails();
     showDashboard();
@@ -343,10 +343,10 @@ document.addEventListener("trim-request", async (e) => {
   const before = editOf(id) || { cuts: [] };
   const cuts = mergeCuts([...(before.cuts || []), [from, to]]);
   const left = cutTrack(current.track, cuts).points.filter((p) => p[1] != null).length;
-  if (left < 10) return toast("That would cut the whole sail. To get rid of it, use Remove on the dashboard instead.");
+  if (left < 10) return toast("That would cut the whole session. To get rid of it, use Remove on the dashboard instead.");
   const ok = await confirmBox({
     title: "Cut this stretch?",
-    text: `${fmtCut(to - from)} will be taken out of this sail: the map, the speed chart and its time and distance. New syncs won't bring it back.`,
+    text: `${fmtCut(to - from)} will be taken out of this session: the map, the speed chart and its time and distance. New syncs won't bring it back.`,
     ok: "Cut",
   });
   if (!ok) return document.dispatchEvent(new Event("trim-cancel"));
@@ -356,7 +356,7 @@ document.addEventListener("trim-request", async (e) => {
   forgetSail(id);
   refreshSails();
   await showSail(id);
-  toast(`Cut ${fmtCut(to - from)} from this sail`, async () => {
+  toast(`Cut ${fmtCut(to - from)} from this session`, async () => {
     const prev = before.cuts || [];
     await saveEdit(id, { cuts: prev, ...(prev.length ? statsAfterCuts(raw, current.track.points, prev) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
     forgetSail(id);

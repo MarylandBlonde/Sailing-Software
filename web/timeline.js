@@ -44,7 +44,7 @@ function render(root, points, map, canEdit = false) {
   root.innerHTML = `
     <div class="tl-readout"></div>
     <div class="tl-wrap"><canvas aria-label="Speed over ground over time"></canvas>
-      <button class="tl-trash" hidden aria-label="Cut this stretch out of the sail" title="Cut this stretch out">
+      <button class="tl-trash" hidden aria-label="Cut this stretch out of the session" title="Cut this stretch out">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></g></svg>
       </button></div>`;
   const q = (s) => root.querySelector(s);
