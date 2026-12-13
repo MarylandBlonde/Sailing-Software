@@ -2,6 +2,10 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
+import { renderDashboard, showAgain, ymd } from "./dashboard.js";
+
+// Wide screens (desktop) get the v2 dashboard; phones keep the simple list.
+const desktop = window.matchMedia("(min-width: 900px)");
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -46,12 +50,34 @@ export function smoothSpeeds(points, windowS = 10) {
 }
 
 function show(view, title) {
-  for (const id of ["signin-view", "list-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
+  // Remember where the dashboard was scrolled to, for coming back from a sail.
+  if (!$("dash-view").hidden && view !== "dash-view") dashScroll = $("dash-view").scrollTop;
+  for (const id of ["signin-view", "list-view", "dash-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
   // The sail view is a full-screen map with its own floating buttons.
   document.querySelector("header").hidden = view === "sail-view";
-  $("settings-btn").hidden = view !== "list-view";
+  $("settings-btn").hidden = view !== "list-view" && view !== "dash-view";
   $("settings-back").hidden = view !== "settings-view";
   $("title").textContent = title;
+}
+
+let dashScroll = 0;
+let dashBuiltFor = null;
+
+async function showDashboard() {
+  show("dash-view", "Dashboard");
+  try {
+    const sails = await loadSails();
+    if (dashBuiltFor !== sails) {
+      renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`));
+      dashBuiltFor = sails;
+    } else {
+      showAgain();
+    }
+    $("dash-view").scrollTop = dashScroll;
+  } catch (e) {
+    $("dash-empty").hidden = false;
+    $("dash-empty").textContent = `Couldn't load sails: ${e.message}`;
+  }
 }
 
 function fmtDuration(s) {
@@ -274,6 +300,7 @@ async function showSail(id) {
   const sail = sails.find((s) => String(s.garmin_id) === id);
   if (!sail) return showList();
   show("sail-view", sail.name || "Sail");
+  $("sail-date").textContent = ymd(new Date(sail.start_time));
   $("sail-stats").innerHTML = `<div class="stats-msg">Loading track…</div>`;
   $("timeline").replaceChildren();
   setSheet(false);
@@ -305,8 +332,12 @@ async function route() {
   if (!data.session) return show("signin-view", "Sails");
   if (location.hash === "#settings") return showSettings();
   const m = location.hash.match(/^#sail\/(\d+)$/);
-  return m ? showSail(m[1]) : showList();
+  if (m) return showSail(m[1]);
+  return desktop.matches ? showDashboard() : showList();
 }
+
+// Resizing the window across the phone/desktop width swaps list and dashboard.
+desktop.addEventListener("change", () => { if (!location.hash) route(); });
 
 $("signin-form").addEventListener("submit", signIn);
 $("back").onclick = () => (location.hash = "");
@@ -315,6 +346,7 @@ initSheet();
 $("signout").onclick = async () => {
   await supabase.auth.signOut();
   sailsCache = null;
+  dashBuiltFor = null;
   location.hash = "";
   route();
 };

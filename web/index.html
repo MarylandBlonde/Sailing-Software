@@ -39,6 +39,32 @@
       <p id="list-status" class="muted"></p>
     </section>
 
+    <!-- v2 desktop dashboard (dashboard.js). Phones keep the list above. -->
+    <section id="dash-view" hidden>
+      <div class="dash">
+        <div class="dash-head">
+          <h2 id="dash-title">Performance Log</h2>
+          <div class="chips">
+            <label class="chip chip-select"><small>Season</small><select id="season-select" aria-label="Season"></select></label>
+            <div class="chip"><small>Boat</small><span>UMBC FJ</span></div>
+          </div>
+        </div>
+        <p id="dash-empty" class="muted" hidden>No sails yet. They appear here after the next sync.</p>
+        <div id="dash-body">
+          <div class="dash-grid">
+            <div id="stats-card" class="card stats-card"></div>
+            <div class="card cal-card">
+              <h3>Activity calendar</h3>
+              <div id="calendar" class="calendar"></div>
+            </div>
+            <div class="card map-card"><div id="overview-map"></div></div>
+          </div>
+          <h3 class="sessions-title">Recent Sessions</h3>
+          <div id="sessions" class="sessions"></div>
+        </div>
+      </div>
+    </section>
+
     <section id="settings-view" hidden>
       <div class="settings">
         <h2>Map source</h2>
@@ -70,6 +96,7 @@
         <div class="setting-group">
           <button id="signout" class="setting-option danger">Sign out</button>
         </div>
+        <p class="app-version">Sails v2</p>
       </div>
     </section>
 
@@ -79,6 +106,9 @@
       <button id="back" class="fab" aria-label="Back to the list of sails">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
+
+      <!-- The sail's date, next to the back button -->
+      <div id="sail-date" class="date-pill"></div>
 
       <!-- Weather button, top right: tap to open or close (weather.js) -->
       <button id="wx" class="wx" aria-expanded="false" aria-label="Weather" hidden></button>
@@ -97,6 +127,9 @@
       </div>
     </section>
   </main>
+
+  <!-- Pops up over calendar squares and map markers (dashboard.js) -->
+  <div id="hover-card" class="hover-card" role="tooltip" hidden></div>
 
   <script type="module" src="timeline.js"></script>
   <script type="module" src="weather.js"></script>
