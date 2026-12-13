@@ -329,3 +329,9 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   background: #d32f2f; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); animation: pic-in .15s ease;
 }
 .tl-trash:hover { background: #b71c1c; }
+
+/* Settings: who is signed in */
+.account-row { cursor: default; justify-content: space-between; }
+.account-row:active { background: none; }
+.role-badge { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef0f3; color: #5f6f7f; }
+.role-badge.admin { background: #e3f0ff; color: #1d5fbf; }
