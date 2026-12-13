@@ -15,7 +15,7 @@ let cleanup = null;
 
 document.addEventListener("sail-loaded", (e) => {
   if (cleanup) cleanup();
-  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit);
+  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || []);
 });
 
 // Average speed over a window of N seconds centred on each point. Time-based,
@@ -36,7 +36,9 @@ export function smoothSpeeds(points, windowS) {
 
 // canEdit: drag across the chart with the mouse to pick a stretch, then the
 // trash button asks app.js (a "trim-request" event) to cut it out.
-function render(root, points, map, canEdit = false) {
+// pauses: [[from, to], ...] seconds when the watch was paused; the line
+// stops there and leaves a gap.
+function render(root, points, map, canEdit = false, pauses = []) {
   if (!root || !points?.length) return () => {};
   const off = new AbortController();
   const sig = { signal: off.signal };
@@ -150,7 +152,7 @@ function render(root, points, map, canEdit = false) {
       run = []; col = null;
     };
     for (let i = 0; i < points.length; i++) {
-      if (i > 0 && points[i][0] - points[i - 1][0] > GAP_S) strokeRun();
+      if (i > 0 && (points[i][0] - points[i - 1][0] > GAP_S || pauses.some(([a, b]) => a < points[i][0] && b > points[i - 1][0]))) strokeRun();
       const px = x(points[i][0]), c = Math.floor((px - PAD.l) / 2);
       if (c !== col) { flushCol(); col = c; }
       sx += px; sy += y(lineVals[i]); n++;

@@ -70,6 +70,25 @@ class SupabaseStore:
             )
         )
 
+    # Table: sail_edits (your removals and cuts, made in the app)
+
+    def list_edits(self) -> list[dict]:
+        resp = self.session.get(f"{self.url}/rest/v1/sail_edits", params={"select": "*"}, timeout=self.timeout)
+        if resp.status_code == 404:
+            return []  # table not set up yet
+        return self._check(resp).json()
+
+    def update_edit(self, garmin_id: int, fields: dict) -> None:
+        self._check(
+            self.session.patch(
+                f"{self.url}/rest/v1/sail_edits",
+                params={"garmin_id": f"eq.{garmin_id}"},
+                data=json.dumps(fields, default=str),
+                headers={"Content-Type": "application/json", "Prefer": "return=minimal"},
+                timeout=self.timeout,
+            )
+        )
+
     # Storage
 
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None:
