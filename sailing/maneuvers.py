@@ -32,6 +32,9 @@ COMPARE_S = 10  # compare heading this many seconds before and after
 MIN_TURN_DEG = 60  # smallest heading change counted as a maneuver
 MERGE_S = 20  # turns closer together than this are one maneuver
 MAX_GAP_S = 3  # a longer gap in the data breaks the track
+MAX_SLOW_S = 15  # a longer slow patch (no usable heading) breaks the track
+STOPPED_KN = 0.3  # slower than this the boat has stopped, not just slowed in a tack
+MAX_STOPPED_S = 3  # stopping for longer than this breaks the track
 
 
 @dataclass
@@ -75,16 +78,28 @@ def usable_headings(points: list[TrackPoint]) -> list[float | None]:
 
 
 def _runs(points: list[TrackPoint], headings: list[float | None]) -> list[list[int]]:
-    """Split the track into stretches of continuous, moving data."""
-    runs, current = [], []
+    """Split the track into stretches of continuous, moving data.
+
+    A run holds the points that have a heading. A short slow patch (the boat
+    nearly stops in a light-air tack) does not split a run, so the turn on
+    either side of it still counts as one maneuver.
+    """
+    runs, current, stopped = [], [], 0
     for i, h in enumerate(headings):
-        gap = current and (points[i].time - points[current[-1]].time).total_seconds() > MAX_GAP_S
-        if h is None or gap:
+        if i and (points[i].time - points[i - 1].time).total_seconds() > MAX_GAP_S:
             if len(current) > 1:
                 runs.append(current)
-            current = [] if h is None else [i]
-        else:
-            current.append(i)
+            current, stopped = [], 0
+        if h is None:
+            stopped += (points[i].speed_kn or 0) < STOPPED_KN
+            continue
+        too_slow = current and (points[i].time - points[current[-1]].time).total_seconds() > MAX_SLOW_S
+        if too_slow or stopped > MAX_STOPPED_S:
+            if len(current) > 1:
+                runs.append(current)
+            current = []
+        current.append(i)
+        stopped = 0
     if len(current) > 1:
         runs.append(current)
     return runs
@@ -197,9 +212,9 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
             best = None
             for j, tj in enumerate(times):
                 dt = (tj - t).total_seconds()
-                if direction < 0 and -COMPARE_S - 2 <= dt <= target + 2:
+                if direction < 0 and -COMPARE_S - MAX_SLOW_S <= dt <= target + 2:
                     best = j if best is None or abs(dt - target) < abs((times[best] - t).total_seconds() - target) else best
-                if direction > 0 and target - 2 <= dt <= COMPARE_S + 2:
+                if direction > 0 and target - 2 <= dt <= COMPARE_S + MAX_SLOW_S:
                     best = j if best is None or abs(dt - target) < abs((times[best] - t).total_seconds() - target) else best
             return best
 
@@ -227,8 +242,9 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
             turn = unwrapped[a] - unwrapped[b]
             if abs(turn) < MIN_TURN_DEG:
                 continue
-            i = _apex(points, run[b : a + 1])
-            span = [points[run[j]].speed_kn or 0 for j in range(b, a + 1)]
+            whole_turn = list(range(run[b], run[a] + 1))  # slow points included
+            i = _apex(points, whole_turn)
+            span = [points[j].speed_kn or 0 for j in whole_turn]
             heading_before = headings[run[b]] % 360
             maneuvers.append(
                 Maneuver(
