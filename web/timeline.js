@@ -64,7 +64,7 @@ function render(root, points, map) {
     }),
   });
 
-  let speeds = [], hover = null, geom = null;
+  let speeds = [], lineVals = [], hover = null, geom = null;
   const css = (n) => getComputedStyle(root).getPropertyValue(n).trim();
   const niceStep = (max) => {
     const raw = max / 3, mag = 10 ** Math.floor(Math.log10(raw));
@@ -105,16 +105,40 @@ function render(root, points, map) {
     ctx.textAlign = "center"; ctx.textBaseline = "top";
     for (let s = 0; s <= totalS; s += tStep) ctx.fillText(fmtElapsed(s), x(t0 + s), h - PAD.b + 5);
 
-    ctx.strokeStyle = css("--tl-line"); ctx.lineWidth = 2; ctx.lineJoin = "round";
+    // The line itself: a long sail packs many seconds into each pixel on a
+    // phone, which looks like a jagged comb. For drawing only, average over
+    // about 1.5 pixels' worth of time (never less than the 5 s data), group
+    // the points into 2 px columns, and join them with gentle curves. The
+    // axis scale and the readout still use the 5 s speeds.
+    const drawWindow = Math.max(SMOOTH_S, (totalS / pw) * 1.5);
+    lineVals = drawWindow > SMOOTH_S ? smoothSpeeds(points, drawWindow) : vals;
+    ctx.strokeStyle = css("--tl-line"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
     ctx.beginPath();
+    let run = [], col = null, sx = 0, sy = 0, n = 0;
+    const flushCol = () => { if (n) run.push([sx / n, sy / n]); sx = sy = n = 0; };
+    const strokeRun = () => {
+      flushCol();
+      if (!run.length) return;
+      ctx.moveTo(run[0][0], run[0][1]);
+      if (run.length === 1) ctx.lineTo(run[0][0] + 0.1, run[0][1]);
+      for (let k = 1; k < run.length - 1; k++) {
+        const mx = (run[k][0] + run[k + 1][0]) / 2, my = (run[k][1] + run[k + 1][1]) / 2;
+        ctx.quadraticCurveTo(run[k][0], run[k][1], mx, my);
+      }
+      if (run.length > 1) ctx.lineTo(run[run.length - 1][0], run[run.length - 1][1]);
+      run = []; col = null;
+    };
     for (let i = 0; i < points.length; i++) {
-      const gap = i === 0 || points[i][0] - points[i - 1][0] > GAP_S;
-      gap ? ctx.moveTo(x(points[i][0]), y(vals[i])) : ctx.lineTo(x(points[i][0]), y(vals[i]));
+      if (i > 0 && points[i][0] - points[i - 1][0] > GAP_S) strokeRun();
+      const px = x(points[i][0]), c = Math.floor((px - PAD.l) / 2);
+      if (c !== col) { flushCol(); col = c; }
+      sx += px; sy += y(lineVals[i]); n++;
     }
+    strokeRun();
     ctx.stroke();
 
     if (hover !== null) {
-      const px = x(points[hover][0]), py = y(vals[hover]);
+      const px = x(points[hover][0]), py = y(lineVals[hover]);
       ctx.strokeStyle = css("--tl-text2"); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(Math.round(px) + 0.5, PAD.t); ctx.lineTo(Math.round(px) + 0.5, PAD.t + ph); ctx.stroke();
       ctx.fillStyle = css("--tl-line"); ctx.strokeStyle = css("--tl-surface"); ctx.lineWidth = 2;
