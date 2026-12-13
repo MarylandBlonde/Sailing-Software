@@ -12,12 +12,11 @@ let supabase = null;
 let canEditFlag = false;
 const edits = new Map(); // garmin_id -> row
 
-// Guest accounts sign in with an ID (<id>@mdsails.pages.dev) and can only look.
+// Anyone signed in can remove and cut (there is one shared login).
 export async function initEdits(client) {
   supabase = client;
   const { data } = await supabase.auth.getSession();
-  const email = data.session?.user?.email || "";
-  canEditFlag = !!email && !email.endsWith("@mdsails.pages.dev");
+  canEditFlag = !!data.session;
   edits.clear();
   const res = await supabase.from("sail_edits").select("*");
   if (res.error) {

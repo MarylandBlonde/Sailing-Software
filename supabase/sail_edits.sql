@@ -4,9 +4,7 @@
 -- (e.g. a run), and cutting stretches out of a recording (e.g. the car ride
 -- home). The sync job never writes this table, so the fixes last.
 --
--- Every signed-in account can read it (so guests see the same cleaned-up
--- sails). Only real email accounts can change it: guest accounts that sign in
--- with an ID (<id>@mdsails.pages.dev) can only look.
+-- Any signed-in account can read and change it.
 
 create table if not exists public.sail_edits (
   garmin_id     bigint primary key,
@@ -28,15 +26,15 @@ create policy "signed-in users read sail edits"
   to authenticated
   using (true);
 
-drop policy if exists "owner adds sail edits" on public.sail_edits;
-create policy "owner adds sail edits"
+drop policy if exists "signed-in users add sail edits" on public.sail_edits;
+create policy "signed-in users add sail edits"
   on public.sail_edits for insert
   to authenticated
-  with check (coalesce(auth.jwt() ->> 'email', '') not like '%@mdsails.pages.dev');
+  with check (true);
 
-drop policy if exists "owner changes sail edits" on public.sail_edits;
-create policy "owner changes sail edits"
+drop policy if exists "signed-in users change sail edits" on public.sail_edits;
+create policy "signed-in users change sail edits"
   on public.sail_edits for update
   to authenticated
   using (coalesce(auth.jwt() ->> 'email', '') not like '%@mdsails.pages.dev')
-  with check (coalesce(auth.jwt() ->> 'email', '') not like '%@mdsails.pages.dev');
+  with check (true);
