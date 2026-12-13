@@ -19,7 +19,11 @@ class SupabaseStore:
             if self.url.endswith(suffix):
                 self.url = self.url[: -len(suffix)]
         self.session = requests.Session()
+        secret_key = secret_key.strip()
         self.session.headers["apikey"] = secret_key
+        if not secret_key.startswith("sb_"):
+            # Legacy JWT keys are also sent as a bearer token.
+            self.session.headers["Authorization"] = f"Bearer {secret_key}"
         self.timeout = timeout
 
     def _check(self, resp: requests.Response) -> requests.Response:
@@ -62,6 +66,6 @@ class SupabaseStore:
 
     def download(self, bucket: str, path: str) -> bytes | None:
         resp = self.session.get(f"{self.url}/storage/v1/object/{bucket}/{path}", timeout=self.timeout)
-        if resp.status_code in (400, 404):  # Storage reports a missing object as 400 or 404
-            return None
+        if resp.status_code == 404 or (resp.status_code == 400 and "not_found" in resp.text.lower()):
+            return None  # Storage reports a missing object as 404, or 400 with "not_found"
         return self._check(resp).content

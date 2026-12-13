@@ -101,3 +101,31 @@ def test_sync_end_to_end_with_fakes(monkeypatch):
     assert [r["garmin_id"] for r in rows] == [2]
     assert ("fit-files", "2.fit") in uploads and ("tracks", "2.json") in uploads
     assert ("private", "garmin_tokens.json") in uploads
+
+
+def test_missing_secrets_named(monkeypatch):
+    import pytest
+
+    from sailing.sync import check_env
+
+    for k in ("GARMIN_EMAIL", "GARMIN_PASSWORD", "SUPABASE_URL", "SUPABASE_SECRET_KEY"):
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setenv("GARMIN_PASSWORD", "")
+    with pytest.raises(SystemExit, match="GARMIN_PASSWORD") as e:
+        check_env()
+    assert "GARMIN_EMAIL" not in str(e.value)
+
+
+def test_key_problem():
+    import base64
+
+    from sailing.sync import key_problem
+
+    def jwt(role):
+        body = base64.urlsafe_b64encode(json.dumps({"role": role}).encode()).decode().rstrip("=")
+        return f"eyJhbGciOiJIUzI1NiJ9.{body}.sig"
+
+    assert key_problem("sb_secret_abc") is None
+    assert "publishable" in key_problem("sb_publishable_abc")
+    assert "anon" in key_problem(jwt("anon"))
+    assert key_problem(jwt("service_role")) is None
