@@ -106,10 +106,15 @@ async function signIn(event) {
   event.preventDefault();
   const form = new FormData(event.target);
   $("signin-error").textContent = "";
-  const { error } = await supabase.auth.signInWithPassword({
-    email: idToEmail(form.get("id")),
-    password: form.get("password"),
-  });
+  // One ID, two passwords: the view password signs in to <id>@..., the edit
+  // password to the ID's twin account <id>.admin@..., which may remove and
+  // cut sessions (see supabase/sail_edits.sql). Try the view one first.
+  const email = idToEmail(form.get("id"));
+  const password = form.get("password");
+  let { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error?.message === "Invalid login credentials" && email.endsWith(`@${ID_DOMAIN}`)) {
+    ({ error } = await supabase.auth.signInWithPassword({ email: email.replace("@", ".admin@"), password }));
+  }
   if (error) {
     $("signin-error").textContent =
       error.message === "Invalid login credentials" ? "Wrong ID or password." : error.message;

@@ -12,11 +12,13 @@ let supabase = null;
 let canEditFlag = false;
 const edits = new Map(); // garmin_id -> row
 
-// Anyone signed in can remove and cut (there is one shared login).
+// Only the edit login (<id>.admin@mdsails.pages.dev, the ID's edit password)
+// may remove and cut; the plain ID login only looks.
+export const isEditor = (email) => /\.admin@mdsails\.pages\.dev$/i.test(email || "");
 export async function initEdits(client) {
   supabase = client;
   const { data } = await supabase.auth.getSession();
-  canEditFlag = !!data.session;
+  canEditFlag = isEditor(data.session?.user?.email);
   edits.clear();
   const res = await supabase.from("sail_edits").select("*");
   if (res.error) {
