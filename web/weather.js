@@ -3,8 +3,8 @@
 // The sync job saves track.weather (closest NOAA station / weather model),
 // track.wind_from and track.maneuvers. This module listens for app.js's
 // "sail-loaded" event and draws:
-//   - the round weather button in the top-right corner of the map. It shows
-//     the sky (sun, cloud, rain...). Tap it to open a small card with the air
+//   - the weather button in the top-right corner of the map. It shows the
+//     sky (sun, cloud, rain...) and a wind arrow. Tap it to open a small card with the air
 //     temperature, wind (arrow points the way the wind blows) and gusts.
 //   - a small T (tack) or G (gybe) marker on the course for each maneuver
 
@@ -89,7 +89,11 @@ function renderWeatherButton(btn, track) {
   const body = rows.length
     ? rows.map(([ic, v, k]) => `<div class="wx-row"><span class="wx-ic">${ic}</span><b>${v}</b><span class="wx-k">${k}</span></div>`).join("")
     : `<div class="wx-none">No weather saved for this sail yet.</div>`;
-  btn.innerHTML = `<span class="wx-icon">${icon(kind)}</span><span class="wx-body">${body}</span>`;
+  // Closed, the button shows the sky picture and, when the wind direction is
+  // known, a wind arrow next to it.
+  const closedArrow = w && w.wind && w.wind.from_deg != null ? `<span class="wx-arrow">${windArrow(w.wind.from_deg)}</span>` : "";
+  btn.classList.toggle("has-arrow", !!closedArrow);
+  btn.innerHTML = `<span class="wx-icon">${icon(kind)}${closedArrow}</span><span class="wx-body">${body}</span>`;
   btn.title = w && w.wind ? windText(w.wind) : "Weather";
   setOpen(btn, btn.getAttribute("aria-expanded") === "true");
   btn.onclick = () => setOpen(btn, btn.getAttribute("aria-expanded") !== "true");

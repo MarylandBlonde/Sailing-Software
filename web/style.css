@@ -77,6 +77,8 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   font: inherit; text-align: left;
 }
 .wx .wx-icon { display: flex; width: 44px; height: 44px; align-items: center; justify-content: center; }
+.wx.has-arrow .wx-icon { width: auto; padding: 0 10px 0 9px; gap: 6px; }
+.wx .wx-arrow { display: flex; padding-left: 6px; border-left: 1px solid #e3e8ed; }
 .wx .wx-body { display: none; }
 .wx.open { border-radius: 14px; padding: 8px 12px 8px 8px; }
 .wx.open .wx-icon { display: none; }
