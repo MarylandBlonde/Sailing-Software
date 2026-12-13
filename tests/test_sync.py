@@ -101,3 +101,16 @@ def test_sync_end_to_end_with_fakes(monkeypatch):
     assert [r["garmin_id"] for r in rows] == [2]
     assert ("fit-files", "2.fit") in uploads and ("tracks", "2.json") in uploads
     assert ("private", "garmin_tokens.json") in uploads
+
+
+def test_missing_secrets_named(monkeypatch):
+    import pytest
+
+    from sailing.sync import check_env
+
+    for k in ("GARMIN_EMAIL", "GARMIN_PASSWORD", "SUPABASE_URL", "SUPABASE_SECRET_KEY"):
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setenv("GARMIN_PASSWORD", "")
+    with pytest.raises(SystemExit, match="GARMIN_PASSWORD") as e:
+        check_env()
+    assert "GARMIN_EMAIL" not in str(e.value)

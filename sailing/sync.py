@@ -95,8 +95,22 @@ def garmin_login(store: SupabaseStore):
     return garmin
 
 
+REQUIRED_ENV = ("GARMIN_EMAIL", "GARMIN_PASSWORD", "SUPABASE_URL", "SUPABASE_SECRET_KEY")
+
+
+def check_env() -> None:
+    missing = [name for name in REQUIRED_ENV if not os.environ.get(name)]
+    if missing:
+        raise SystemExit(
+            "Missing settings: " + ", ".join(missing) + ". Add them as repository secrets "
+            "(Settings > Secrets and variables > Actions > Repository secrets), spelled exactly like that."
+        )
+
+
 def sync(since: date) -> int:
     from garminconnect import Garmin
+
+    check_env()
 
     store = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
     garmin = garmin_login(store)
