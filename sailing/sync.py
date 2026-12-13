@@ -95,8 +95,49 @@ def garmin_login(store: SupabaseStore):
     return garmin
 
 
+REQUIRED_ENV = ("GARMIN_EMAIL", "GARMIN_PASSWORD", "SUPABASE_URL", "SUPABASE_SECRET_KEY")
+
+
+def check_env() -> None:
+    missing = [name for name in REQUIRED_ENV if not os.environ.get(name)]
+    if missing:
+        raise SystemExit(
+            "Missing settings: " + ", ".join(missing) + ". Add them as repository secrets "
+            "(Settings > Secrets and variables > Actions > Repository secrets), spelled exactly like that."
+        )
+    problem = key_problem(os.environ["SUPABASE_SECRET_KEY"])
+    if problem:
+        raise SystemExit(problem)
+
+
+def key_problem(key: str) -> str | None:
+    """Spot a Supabase key that can't write (the public one) without printing it."""
+    key = key.strip()
+    hint = (
+        " Use the secret key instead: Supabase > Project Settings > API Keys > Secret keys "
+        "(starts with sb_secret_), and save it as the SUPABASE_SECRET_KEY repository secret."
+    )
+    if key.startswith("sb_publishable_"):
+        return "SUPABASE_SECRET_KEY holds the publishable (public) key, which can't save files." + hint
+    if key.startswith("sb_secret_"):
+        return None
+    parts = key.split(".")
+    if len(parts) == 3:  # legacy JWT-style key
+        import base64
+
+        try:
+            payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        except Exception:
+            return None
+        if payload.get("role") != "service_role":
+            return f"SUPABASE_SECRET_KEY is the legacy '{payload.get('role')}' key, which can't save files." + hint
+    return None
+
+
 def sync(since: date) -> int:
     from garminconnect import Garmin
+
+    check_env()
 
     store = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
     garmin = garmin_login(store)
