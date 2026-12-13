@@ -18,3 +18,10 @@ create policy "signed-in users read tracks"
   on storage.objects for select
   to authenticated
   using (bucket_id in ('tracks', 'fit-files'));
+
+-- Signing in with an ID instead of an email:
+-- The app turns an ID like "mom" into the address "mom@mdsails.pages.dev".
+-- To add someone, go to Authentication -> Users -> Add user -> Create new user,
+-- type <their ID>@mdsails.pages.dev as the email, pick a password, and tick
+-- "Auto Confirm User". They then sign in with just the ID and that password.
+-- Every signed-in account can view all sails (read-only), per the policies above.
