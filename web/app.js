@@ -131,12 +131,15 @@ async function loadTrack(sail) {
 function drawTrack(points, maxKn) {
   if (!map) {
     // No +/- buttons: pinch to zoom on the phone.
-    map = L.map("map", { zoomControl: false, preferCanvas: true });
+    map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 22 });
     // OpenStreetMap's licence needs its credit on the map; the "Leaflet" part doesn't.
     map.attributionControl.setPrefix(false);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap",
-      maxZoom: 19,
+      // OpenStreetMap only draws tiles down to level 19. Past that, stretch
+      // those tiles so you can keep zooming in on tacks and gybes.
+      maxNativeZoom: 19,
+      maxZoom: 22,
     }).addTo(map);
   }
   if (trackLayer) trackLayer.remove();
