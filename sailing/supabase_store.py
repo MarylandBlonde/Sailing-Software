@@ -58,6 +58,18 @@ class SupabaseStore:
             )
         )
 
+    def update_sail(self, garmin_id: int, fields: dict) -> None:
+        """Change some columns of one sail that's already saved."""
+        self._check(
+            self.session.patch(
+                f"{self.url}/rest/v1/sails",
+                params={"garmin_id": f"eq.{garmin_id}"},
+                data=json.dumps(fields, default=str),
+                headers={"Content-Type": "application/json", "Prefer": "return=minimal"},
+                timeout=self.timeout,
+            )
+        )
+
     # Storage
 
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None:
