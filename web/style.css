@@ -252,7 +252,11 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sess-map { overflow: hidden; position: relative; }
 .sess-pic { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; animation: pic-in .25s ease; }
 @keyframes pic-in { from { opacity: 0; } to { opacity: 1; } }
-#overview-map .leaflet-control-attribution { font-size: 10px; padding: 2px 8px; border-radius: 8px 0 0 0; background: rgba(255,255,255,.75) !important; opacity: 1; }
+#overview-map .leaflet-control-attribution {
+  margin: 0; padding: 2px 8px; font-size: 10px; line-height: 1.5; color: #6b7684;
+  background: rgba(255,255,255,.8) !important; border-radius: 6px 0 0 0; opacity: 1;
+}
+#overview-map .leaflet-control-attribution a { color: inherit; text-decoration: none; }
 .map-credit { margin: 22px 0 0; font-size: 11px; color: var(--muted); text-align: center; }
 .map-credit a { color: inherit; }
 .sess-card:hover .sess-map { filter: brightness(.97); }

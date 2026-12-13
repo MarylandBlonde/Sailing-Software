@@ -63,7 +63,6 @@ async function cleanLayer() {
     style,
     attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; OpenStreetMap',
     interactive: false,
-    attributionControl: false, // Leaflet shows the credit
   });
 }
 
@@ -89,7 +88,6 @@ export async function lightLayer({ snapshot = false } = {}) {
       ...(snapshot ? { padding: 0, canvasContextAttributes: { preserveDrawingBuffer: true }, preserveDrawingBuffer: true, fadeDuration: 0 } : {}),
       attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> &copy; OpenStreetMap',
       interactive: false,
-      attributionControl: false, // Leaflet shows the credit; MapLibre's own one floated mid-map
     });
   } catch (e) {
     console.warn("Light map didn't load, using a greyed street map", e);
