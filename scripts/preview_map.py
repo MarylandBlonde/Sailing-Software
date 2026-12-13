@@ -2,7 +2,8 @@
 
 Usage:  python scripts/preview_map.py path/to/activity.fit [output.html]
 
-The track is coloured by speed: blue is slow, red is fast. Under the map is a
+The track is coloured by speed: blue is slow, red is fast, blending smoothly
+in between. Under the map is a
 timeline of speed over ground (SOG) for the whole sail. Hover or drag on it to
 see the speed at that moment and where the boat was on the map (a small
 boat icon pointing the way it was heading). The settings
@@ -58,18 +59,37 @@ border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}}
 // Each point: [lat, lon, speed in knots, seconds since start, heading in degrees or null]
 const pts = {points};
 const startMs = {start_ms};
-const maxKn = {max_kn};
 
 // ---- Map ----
 const map = L.map('map');
 L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',
   {{attribution:'&copy; OpenStreetMap contributors', maxZoom:19}}).addTo(map);
-function color(kn) {{
-  const t = Math.max(0, Math.min(1, kn / maxKn));
-  return `hsl(${{240 - 240 * t}}, 85%, 45%)`;
+// Track colour: slow = blue, through teal, green and yellow, to fast = red.
+// Colours blend smoothly between these stops, and the speed behind them is
+// averaged over at least 10 seconds so GPS jitter doesn't make it flicker.
+const STOPS = [[43,108,216], [31,179,196], [92,207,90], [242,194,48], [232,83,43]];
+const BINS = 40;  // enough steps to look continuous, few enough to keep the map fast
+function color(t) {{
+  t = Math.max(0, Math.min(1, t)) * (STOPS.length - 1);
+  const i = Math.min(Math.floor(t), STOPS.length - 2), f = t - i;
+  const c = STOPS[i].map((v, k) => Math.round(v + (STOPS[i+1][k] - v) * f));
+  return `rgb(${{c.join(',')}})`;
 }}
-for (let i = 1; i < pts.length; i++) {{
-  L.polyline([pts[i-1].slice(0,2), pts[i].slice(0,2)], {{color: color(pts[i][2]), weight: 4}}).addTo(map);
+const trackLayer = L.layerGroup().addTo(map);
+function drawTrack(kn) {{
+  trackLayer.clearLayers();
+  const top = Math.max(...kn) || 1;
+  const bin = v => Math.round(v / top * BINS);
+  // Join neighbouring seconds that share a colour into one line.
+  let run = [pts[0].slice(0,2)], b = bin(kn[0]);
+  for (let i = 1; i < pts.length; i++) {{
+    run.push(pts[i].slice(0,2));
+    const nb = i + 1 < pts.length ? bin(kn[i+1]) : null;
+    if (nb !== b) {{
+      L.polyline(run, {{color: color(b / BINS), weight: 4, lineCap: 'round', lineJoin: 'round'}}).addTo(trackLayer);
+      run = [pts[i].slice(0,2)]; b = nb;
+    }}
+  }}
 }}
 L.circleMarker(pts[0].slice(0,2), {{radius:6, color:'green'}}).bindTooltip('Start').addTo(map);
 L.circleMarker(pts[pts.length-1].slice(0,2), {{radius:6, color:'black'}}).bindTooltip('Finish').addTo(map);
@@ -214,6 +234,7 @@ wrap.addEventListener('pointerleave', e => {{ if (e.pointerType === 'mouse') set
 
 function update() {{
   speeds = smooth(+smoothEl.value);
+  drawTrack(smooth(Math.max(10, +smoothEl.value)));
   try {{ localStorage.setItem('sogTimeline', JSON.stringify({{units: unitsEl.value, smooth: smoothEl.value}})); }} catch (e) {{}}
   draw();
 }}
@@ -249,7 +270,6 @@ def build_html(fit_path: Path) -> str:
         info=info,
         points=json.dumps(pts),
         start_ms=int(t0.timestamp() * 1000),
-        max_kn=max(p[2] for p in pts) or 1,
     )
 
 
