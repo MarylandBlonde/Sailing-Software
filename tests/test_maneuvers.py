@@ -93,3 +93,23 @@ def test_mark_sits_on_the_bend():
     points = synthetic_track([(45, 60), (315, 60)])
     (m,) = detect_maneuvers(points, wind_from=0)
     assert 61 <= m.index <= 67
+
+
+def test_light_air_tack_where_the_boat_nearly_stops():
+    # Sailing at 3.5 kn, slows to 0.5 kn while turning from 120 to 0 degrees,
+    # then picks up speed again. The bend is around second 64.
+    from sailing.fit_reader import _fill_headings
+
+    headings = [120] * 60 + [(120 - 12 * k) % 360 for k in range(1, 11)] + [0] * 60
+    speeds = [3.5] * 60 + [2.8, 2.1, 1.4, 0.7, 0.5, 0.5, 0.5, 0.5, 2, 2] + [min(3.5, 1 + 0.25 * i) for i in range(60)]
+    lat, lon, points = 38.96, -76.47, []
+    for i, (h, kn) in enumerate(zip(headings, speeds)):
+        points.append(TrackPoint(time=START + timedelta(seconds=i), lat=lat, lon=lon, speed_kn=kn))
+        metres = kn * 1852 / 3600
+        lat += metres * math.cos(math.radians(h)) / 111_320
+        lon += metres * math.sin(math.radians(h)) / (111_320 * math.cos(math.radians(lat)))
+    _fill_headings(points)
+    (m,) = detect_maneuvers(points, wind_from=60)
+    assert m.kind == "tack"
+    assert 61 <= m.index <= 67
+    assert m.min_speed_kn == 0.5
