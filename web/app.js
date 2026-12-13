@@ -1,5 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -9,6 +10,7 @@ let map = null;
 let trackLayer = null;
 let sailsCache = null;
 let trackBounds = null;
+let trackCenter = null;
 
 // Speed colours: a smooth blue -> teal -> green -> yellow -> red scale,
 // relative to this sail's top speed.
@@ -43,10 +45,11 @@ export function smoothSpeeds(points, windowS = 10) {
 }
 
 function show(view, title) {
-  for (const id of ["signin-view", "list-view", "sail-view"]) $(id).hidden = id !== view;
+  for (const id of ["signin-view", "list-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
   // The sail view is a full-screen map with its own floating buttons.
   document.querySelector("header").hidden = view === "sail-view";
-  $("signout").hidden = view === "signin-view";
+  $("settings-btn").hidden = view !== "list-view";
+  $("settings-back").hidden = view !== "settings-view";
   $("title").textContent = title;
 }
 
@@ -128,20 +131,43 @@ async function loadTrack(sail) {
   return res.json();
 }
 
+// Settings page (choices are saved on this phone by basemap.js).
+
+function showSettings() {
+  show("settings-view", "Settings");
+  for (const r of document.querySelectorAll('input[name="source"]')) {
+    r.checked = r.value === getSetting("source");
+    r.onchange = () => saveSetting("source", r.value);
+  }
+  const marks = $("seamarks-setting");
+  marks.checked = getSetting("seamarks") === "on";
+  marks.onchange = () => saveSetting("seamarks", marks.checked ? "on" : "off");
+}
+
+// Satellite button: swaps the drawn map for satellite photos and back.
+function updateSatButton() {
+  const on = getSetting("satellite") === "on";
+  $("sat-btn").setAttribute("aria-pressed", on);
+  $("sat-btn").setAttribute("aria-label", on ? "Show map" : "Show satellite");
+  $("sat-btn").classList.toggle("on", on);
+}
+$("sat-btn").onclick = () => {
+  saveSetting("satellite", getSetting("satellite") === "on" ? "off" : "on");
+  updateSatButton();
+  if (map) applyBasemap(map, trackCenter);
+};
+updateSatButton();
+
 function drawTrack(points, maxKn) {
   if (!map) {
     // No +/- buttons: pinch to zoom on the phone.
     map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 22 });
     // OpenStreetMap's licence needs its credit on the map; the "Leaflet" part doesn't.
     map.attributionControl.setPrefix(false);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap",
-      // OpenStreetMap only draws tiles down to level 19. Past that, stretch
-      // those tiles so you can keep zooming in on tacks and gybes.
-      maxNativeZoom: 19,
-      maxZoom: 22,
-    }).addTo(map);
   }
+  const lats = points.map((p) => p[1]), lons = points.map((p) => p[2]);
+  trackCenter = [(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lons) + Math.max(...lons)) / 2];
+  applyBasemap(map, trackCenter);
   if (trackLayer) trackLayer.remove();
   trackLayer = L.layerGroup().addTo(map);
 
@@ -262,12 +288,14 @@ async function showSail(id) {
 async function route() {
   const { data } = await supabase.auth.getSession();
   if (!data.session) return show("signin-view", "Sails");
+  if (location.hash === "#settings") return showSettings();
   const m = location.hash.match(/^#sail\/(\d+)$/);
   return m ? showSail(m[1]) : showList();
 }
 
 $("signin-form").addEventListener("submit", signIn);
 $("back").onclick = () => (location.hash = "");
+$("settings-back").onclick = () => (location.hash = "");
 initSheet();
 $("signout").onclick = async () => {
   await supabase.auth.signOut();

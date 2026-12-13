@@ -19,6 +19,8 @@ header {
   background: var(--navy); color: #fff;
 }
 header h1 { flex: 1; margin: 0; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; background: none; border: 0; padding: 0; cursor: pointer; }
+.icon-btn:active { background: rgba(255,255,255,.15); }
 .text-btn { background: none; border: 0; color: #fff; font-size: 16px; padding: 6px 8px; cursor: pointer; }
 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -37,10 +39,24 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sail-name { font-weight: 600; }
 .sail-meta { font-size: 14px; color: var(--muted); margin-top: 2px; }
 
+/* Settings */
+.settings { width: 100%; max-width: 520px; margin: 0 auto; padding: 8px 12px 24px; overflow-y: auto; }
+.settings h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 4px 6px; }
+.setting-group { background: var(--card); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.setting-option { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.setting-option + .setting-option { border-top: 1px solid #eef1f4; }
+.setting-option input { width: 20px; height: 20px; margin: 0; accent-color: var(--navy); flex: none; }
+.setting-option span { display: grid; gap: 2px; }
+.setting-option small { color: var(--muted); font-size: 13px; }
+.setting-note { font-size: 13px; color: var(--muted); margin: 8px 4px 0; }
+.setting-option.danger { color: #b3261e; font-weight: 600; justify-content: center; }
+.setting-option:active { background: #e8eef3; }
+
 /* Sail view: full-screen map with floating controls and a pull-up panel */
 #sail-view { position: relative; overflow: hidden; }
 #map { position: absolute; inset: 0; background: #cfe3ee; }
 .leaflet-bottom { bottom: calc(var(--handle-h) + env(safe-area-inset-bottom)); }
+.leaflet-bottom.leaflet-right { right: 60px; } /* keep the credit clear of the satellite button */
 .leaflet-control-attribution { font-size: 9px; opacity: .7; background: transparent !important; }
 .leaflet-control-attribution a { color: inherit; }
 :root { --handle-h: 30px; --shadow: 0 2px 8px rgba(11,61,92,.22); }
@@ -80,6 +96,8 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   transition: transform .25s ease;
 }
 .sheet.open { transform: translateY(0); }
+.sat-btn { top: auto; left: auto; bottom: calc(100% + 12px); right: 12px; width: 40px; height: 40px; border-radius: 10px; }
+.sat-btn.on { background: var(--navy); color: #fff; }
 .sheet.dragging { transition: none; }
 .sheet-handle { height: var(--handle-h); display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
 .sheet-handle span { width: 40px; height: 5px; border-radius: 3px; background: #c4cdd6; }

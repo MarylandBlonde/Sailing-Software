@@ -14,8 +14,13 @@
 </head>
 <body>
   <header>
+    <button id="settings-back" class="icon-btn" aria-label="Back to the list of sails" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <h1 id="title">Sails</h1>
-    <button id="signout" class="text-btn" hidden>Sign out</button>
+    <a id="settings-btn" class="icon-btn" href="#settings" aria-label="Settings" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g></svg>
+    </a>
   </header>
 
   <main>
@@ -34,6 +39,40 @@
       <p id="list-status" class="muted"></p>
     </section>
 
+    <section id="settings-view" hidden>
+      <div class="settings">
+        <h2>Map source</h2>
+        <div class="setting-group" role="radiogroup" aria-label="Map source">
+          <label class="setting-option">
+            <input type="radio" name="source" value="clean">
+            <span><b>Clean map</b><small>Sharp at any zoom, almost no land labels. Worldwide.</small></span>
+          </label>
+          <label class="setting-option">
+            <input type="radio" name="source" value="street">
+            <span><b>Street map</b><small>OpenStreetMap with all its labels. Worldwide.</small></span>
+          </label>
+          <label class="setting-option">
+            <input type="radio" name="source" value="nautical">
+            <span><b>Nautical chart</b><small>NOAA, with depths and channels. US waters; elsewhere the clean map is used.</small></span>
+          </label>
+        </div>
+
+        <h2>On top of the map</h2>
+        <div class="setting-group">
+          <label class="setting-option">
+            <input type="checkbox" id="seamarks-setting">
+            <span><b>Buoys and channel markers</b><small>From OpenSeaMap. Worldwide.</small></span>
+          </label>
+        </div>
+        <p class="setting-note">The satellite button on the map switches between this map and satellite photos.</p>
+
+        <h2>Account</h2>
+        <div class="setting-group">
+          <button id="signout" class="setting-option danger">Sign out</button>
+        </div>
+      </div>
+    </section>
+
     <section id="sail-view" hidden>
       <div id="map"></div>
 
@@ -46,6 +85,10 @@
 
       <!-- Pull-up panel: stats and the speed timeline -->
       <div id="sheet" class="sheet">
+        <!-- Rides just above the panel, wherever it is -->
+        <button id="sat-btn" class="fab sat-btn" aria-pressed="false" aria-label="Show satellite">
+          <svg class="ic-sat" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5" stroke-linecap="round"/><path d="M3 16.5l9 5 9-5" stroke-linecap="round"/></g></svg>
+        </button>
         <div id="sheet-handle" class="sheet-handle" role="button" tabindex="0" aria-expanded="false" aria-label="Show speed timeline"><span></span></div>
         <div class="sheet-body">
           <div id="sail-stats"></div>
