@@ -132,9 +132,44 @@ function setOpen(btn, open) {
   btn.classList.toggle("open", open);
 }
 
+// Tack and gybe marks: an on/off button (remembered), and small dots when
+// zoomed out so a practice with dozens of turns doesn't bury the track.
+const MARKS_KEY = "sails.marks.v1";
+const SMALL_BELOW_ZOOM = 16;
+const marksOn = () => localStorage.getItem(MARKS_KEY) !== "off";
+let marksMap = null;
+
+function showMarks() {
+  if (!layer || !marksMap) return;
+  if (marksOn()) layer.addTo(marksMap);
+  else layer.remove();
+  const btn = document.getElementById("marks-btn");
+  if (btn) {
+    btn.classList.toggle("on", marksOn());
+    btn.setAttribute("aria-pressed", marksOn());
+    btn.setAttribute("aria-label", marksOn() ? "Hide tack and gybe marks" : "Show tack and gybe marks");
+  }
+}
+
+function sizeMarks() {
+  if (marksMap) marksMap.getContainer().classList.toggle("mv-small", marksMap.getZoom() < SMALL_BELOW_ZOOM);
+}
+
+const marksBtn = document.getElementById("marks-btn");
+if (marksBtn) {
+  marksBtn.onclick = () => {
+    localStorage.setItem(MARKS_KEY, marksOn() ? "off" : "on");
+    showMarks();
+  };
+}
+
 function drawOnMap(map, track) {
   if (layer) layer.remove();
-  layer = L.layerGroup().addTo(map);
+  layer = L.layerGroup();
+  if (marksMap !== map) {
+    marksMap = map;
+    map.on("zoomend", sizeMarks);
+  }
 
   for (const m of track.maneuvers || []) {
     const mark = MARK[m.type];
@@ -146,4 +181,7 @@ function drawOnMap(map, track) {
       .bindTooltip(`${label} · ${Math.abs(m.turn)}° to ${m.turn > 0 ? "starboard" : "port"}`)
       .addTo(layer);
   }
+  if (marksBtn) marksBtn.hidden = layer.getLayers().length === 0;
+  showMarks();
+  sizeMarks();
 }
