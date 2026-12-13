@@ -91,16 +91,27 @@ const fmtDate = (iso) =>
 
 // Sign in
 
+// Supabase accounts need an email address, so an ID like "mom" is turned into
+// "mom@mdsails.pages.dev" behind the scenes. No email is ever sent there.
+// Anything with an @ is used as-is, so older email accounts still work.
+const ID_DOMAIN = "mdsails.pages.dev";
+function idToEmail(id) {
+  id = id.trim().toLowerCase();
+  return id.includes("@") ? id : `${id}@${ID_DOMAIN}`;
+}
+
 async function signIn(event) {
   event.preventDefault();
   const form = new FormData(event.target);
   $("signin-error").textContent = "";
   const { error } = await supabase.auth.signInWithPassword({
-    email: form.get("email"),
+    email: idToEmail(form.get("id")),
     password: form.get("password"),
   });
-  if (error) $("signin-error").textContent = error.message;
-  else route();
+  if (error) {
+    $("signin-error").textContent =
+      error.message === "Invalid login credentials" ? "Wrong ID or password." : error.message;
+  } else route();
 }
 
 // List of sails
