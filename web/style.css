@@ -101,7 +101,10 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sheet.dragging { transition: none; }
 .sheet-handle { height: var(--handle-h); display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
 .sheet-handle span { width: 40px; height: 5px; border-radius: 3px; background: #c4cdd6; }
-.sheet:not(.open) .sheet-handle { padding-bottom: env(safe-area-inset-bottom); }
+/* Closed, the handle also covers the phone's gesture-bar area, so the panel
+   shows only the handle. (A fixed 30px height with that padding inside it let
+   the top of the stats peek out under the handle on phones with a gesture bar.) */
+.sheet:not(.open) .sheet-handle { height: calc(var(--handle-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); }
 .sheet-body { padding: 0 12px 10px; }
 
 #sail-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px 0 10px; text-align: center; border-bottom: 1px solid #eef1f4; }
