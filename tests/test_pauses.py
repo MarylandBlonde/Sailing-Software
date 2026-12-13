@@ -19,7 +19,8 @@ def at(s):
 def test_find_pauses():
     events = [(at(0), "start"), (at(100), "stop_all"), (at(400), "start"), (at(500), "stop_all"),
               (at(520), "start"), (at(900), "stop_all")]
-    assert find_pauses(events) == [(at(100), at(400)), (at(500), at(520))]
+    # The 20 s one (500..520) is a stray button press, not a real pause.
+    assert find_pauses(events) == [(at(100), at(400))]
     # The last stop is pressing save, not a pause.
     assert find_pauses([(at(0), "start"), (at(900), "stop_all")]) == []
 
@@ -27,7 +28,7 @@ def test_find_pauses():
 def test_sample_has_no_pauses():
     sail = read_sail(SAMPLE)
     assert sail.pauses == []
-    assert round(sail.duration_s) == 914  # timer time
+    assert round(sail.duration_s) == 914  # no pauses: the whole recording
     assert json.loads(track_json(sail))["pauses"] == []
 
 
