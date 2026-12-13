@@ -1,0 +1,46 @@
+:root {
+  --navy: #0b3d5c;
+  --bg: #f4f6f8;
+  --card: #fff;
+  --text: #1b2733;
+  --muted: #5f6f7f;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { display: flex; flex-direction: column; }
+
+header {
+  display: flex; align-items: center; gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 10px) 12px 10px;
+  background: var(--navy); color: #fff;
+}
+header h1 { flex: 1; margin: 0; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn, .text-btn { background: none; border: 0; color: #fff; font-size: 16px; padding: 6px 8px; cursor: pointer; }
+.icon-btn { font-size: 22px; line-height: 1; }
+
+main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+#signin-form { max-width: 360px; margin: 40px auto; padding: 20px; background: var(--card); border-radius: 12px; display: grid; gap: 12px; }
+#signin-form label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+#signin-form input { font-size: 16px; padding: 10px; border: 1px solid #c9d2db; border-radius: 8px; }
+#signin-form button { font-size: 16px; padding: 12px; border: 0; border-radius: 8px; background: var(--navy); color: #fff; }
+.error { color: #b3261e; min-height: 1em; margin: 0; }
+.muted { color: var(--muted); text-align: center; }
+
+#sail-list { list-style: none; margin: 0; padding: 8px; overflow-y: auto; }
+#sail-list li { background: var(--card); border-radius: 10px; margin-bottom: 8px; padding: 12px 14px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+#sail-list li:active { background: #e8eef3; }
+.sail-name { font-weight: 600; }
+.sail-meta { font-size: 14px; color: var(--muted); margin-top: 2px; }
+
+#map { flex: 1; min-height: 240px; }
+#sail-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 10px; background: var(--card); font-size: 13px; text-align: center; }
+#sail-stats b { display: block; font-size: 17px; }
+#legend { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px; background: var(--card); font-size: 12px; color: var(--muted); }
+#legend .bar { flex: 1; height: 8px; border-radius: 4px; }
+#timeline:empty { display: none; }

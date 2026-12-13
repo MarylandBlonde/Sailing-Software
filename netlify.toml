@@ -1,0 +1,9 @@
+# Free static hosting for the phone app (web/ folder). No build step.
+[build]
+  publish = "web"
+  command = ""
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
