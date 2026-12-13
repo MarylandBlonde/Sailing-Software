@@ -36,5 +36,5 @@ drop policy if exists "signed-in users change sail edits" on public.sail_edits;
 create policy "signed-in users change sail edits"
   on public.sail_edits for update
   to authenticated
-  using (coalesce(auth.jwt() ->> 'email', '') not like '%@mdsails.pages.dev')
+  using (true)
   with check (true);
