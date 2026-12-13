@@ -329,7 +329,7 @@ async function renderOverview(sails) {
 // the live map is thrown away. Scrolling then just shows pictures (nothing
 // reloads), and only one WebGL map exists at a time. Pictures are kept for
 // this browser tab (sessionStorage), so coming back later is instant too.
-const SNAP_KEY = "sails.snap.v2."; // v2: drops blank pictures saved by v1
+const SNAP_KEY = "sails.snap.v3."; // v3: drops black pictures saved by v2
 const snapQueue = [];
 let snapping = false;
 
@@ -347,6 +347,7 @@ function trackSegments(points) {
 }
 
 function showPicture(el, url) {
+  el.classList.remove("drawing");
   el.replaceChildren(Object.assign(new Image(), { src: url, alt: "", className: "sess-pic", draggable: false }));
 }
 
@@ -378,10 +379,25 @@ const waitIdle = (gl, ms) => new Promise((ok) => {
   else gl.once("idle", done);
 });
 
+// True once the map canvas has something on it. An unpainted canvas is
+// see-through, which turns black when saved as a JPEG.
+function hasPicture(src) {
+  try {
+    const c = Object.assign(document.createElement("canvas"), { width: 12, height: 12 });
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(src, 0, 0, 12, 12);
+    const px = g.getImageData(0, 0, 12, 12).data;
+    let painted = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200 && px[i] + px[i + 1] + px[i + 2] > 60) painted++;
+    return painted > 100; // most of the 144 samples show map, not black
+  } catch { return true; } // can't check: carry on as before
+}
+
 async function drawCardMap(s, el) {
   const t = await track(s);
   const segs = trackSegments(cutPoints(t.points, s.cuts));
   // A still map: no dragging or zooming; clicking anywhere on the card opens the sail.
+  el.classList.add("drawing"); // the live map stays hidden until its picture is finished
   const map = L.map(el, {
     zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25, fadeAnimation: false, zoomAnimation: false,
     dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
@@ -393,7 +409,7 @@ async function drawCardMap(s, el) {
   const base = await lightLayer({ snapshot: true });
   base.addTo(map);
   const gl = base.getMaplibreMap?.();
-  if (!gl) { line.addTo(map); return; } // the fallback picture map: just leave it live
+  if (!gl) { line.addTo(map); el.classList.remove("drawing"); return; } // the fallback picture map: just leave it live
 
   await waitIdle(gl, 8000);
   // If the dashboard was hidden meanwhile (you opened a session), the map has
@@ -408,12 +424,23 @@ async function drawCardMap(s, el) {
     }
   }
   if (!el.isConnected) { map.remove(); return; }
+  // The map can report "done" a moment before it has actually painted (for
+  // example right after a resize), and a picture taken then comes out black.
+  // Check that something is drawn, and give it a few more chances if not.
+  for (let i = 0; i < 8 && el.isConnected && !hasPicture(gl.getCanvas()); i++) {
+    gl.triggerRepaint();
+    await new Promise((ok) => { const t = setTimeout(ok, 1500); gl.once("render", () => { clearTimeout(t); setTimeout(ok, 50); }); });
+    await waitIdle(gl, 4000);
+  }
+  if (!el.isConnected) { map.remove(); return; }
+  if (!hasPicture(gl.getCanvas())) { map.remove(); return; } // still nothing: keep the grey box, try again next visit
   try {
     const src = gl.getCanvas();
     const w = el.clientWidth, h = el.clientHeight;
     const k = src.width / w; // device pixels per CSS pixel
     const c = Object.assign(document.createElement("canvas"), { width: Math.round(w * k), height: Math.round(h * k) });
     const g = c.getContext("2d");
+    g.fillStyle = "#f2f3f5"; g.fillRect(0, 0, c.width, c.height);
     g.drawImage(src, 0, 0, c.width, c.height);
     g.strokeStyle = PINK; g.lineWidth = 2.5 * k; g.lineJoin = g.lineCap = "round"; g.globalAlpha = 0.95;
     for (const seg of segs) {
@@ -430,9 +457,11 @@ async function drawCardMap(s, el) {
     showPicture(el, url);
     try { sessionStorage.setItem(SNAP_KEY + s.garmin_id, url); } catch { /* full: keep it in the page only */ }
   } catch (e) {
+    if (e.message === "picture came out empty") { map.remove(); return; } // try again next visit
     // Couldn't read the map back as a picture: keep it live instead.
     console.warn("Couldn't save the card map as a picture", e);
     line.addTo(map);
+    el.classList.remove("drawing");
   }
 }
 
