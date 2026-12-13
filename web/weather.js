@@ -3,22 +3,21 @@
 // The sync job saves track.weather (closest NOAA station / weather model),
 // track.wind_from and track.maneuvers. This module listens for app.js's
 // "sail-loaded" event and draws:
-//   - a conditions strip under the stats (wind, gusts, air/water temp, sky)
-//   - a wind arrow in the map corner, pointing the way the wind blows
+//   - the round weather button in the top-right corner of the map. It shows
+//     the sky (sun, cloud, rain...). Tap it to open a small card with the air
+//     temperature, wind (arrow points the way the wind blows) and gusts.
 //   - a small T (tack) or G (gybe) marker on the course for each maneuver
 
 const MARK = { tack: ["T", "#7b3fd1", "Tack"], gybe: ["G", "#d1495b", "Gybe"] };
 
 let layer = null;
-let arrow = null;
 
 document.addEventListener("sail-loaded", (e) => {
   const { track, map } = e.detail;
-  renderConditions(document.getElementById("conditions"), track);
+  renderWeatherButton(document.getElementById("wx"), track);
   drawOnMap(map, track);
 });
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const fmtKn = (v) => (v == null ? "?" : v.toFixed(1));
 
 export function windText(wind) {
@@ -35,48 +34,74 @@ export function sourceText(part) {
   return "weather model";
 }
 
-function renderConditions(el, track) {
-  const w = track.weather;
-  if (!w) {
-    el.innerHTML = `<div class="cond-none">No wind or weather saved for this sail yet.</div>`;
-    return;
+// Which picture to show for the sky. `code` is the WMO weather code from
+// Open-Meteo (0 clear ... 3 overcast, 45 fog, 51-67 and 80-82 rain, 71-77 and
+// 85-86 snow, 95+ thunderstorm).
+export function skyKind(sky) {
+  if (!sky) return "unknown";
+  const c = sky.code;
+  if (c != null) {
+    if (c >= 95) return "storm";
+    if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return "rain";
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return "snow";
+    if (c === 45 || c === 48) return "fog";
+    if (c === 3) return "cloud";
+    if (c === 2) return "partly";
+    return "sun";
   }
-  const rows = [];
-  if (w.wind) {
-    rows.push(["Wind", windText(w.wind), sourceText(w.wind)]);
-  }
-  const temps = [];
-  if (w.air) temps.push(`air ${w.air.f}°F`);
-  if (w.water) temps.push(`water ${w.water.f}°F`);
-  if (temps.length) {
-    const a = w.air && sourceText(w.air), b = w.water && sourceText(w.water);
-    const src = a && b && a !== b ? `air: ${a}; water: ${b}` : a || b;
-    rows.push(["Temp", temps.join(", "), src]);
-  }
-  if (w.sky && w.sky.summary) {
-    const extra = w.sky.precip_in ? `, ${w.sky.precip_in}" rain` : "";
-    rows.push(["Sky", w.sky.summary + extra, w.sky.cloud_pct != null ? `${w.sky.cloud_pct}% cloud` : ""]);
-  }
-  const counts = { tack: 0, gybe: 0 };
-  for (const m of track.maneuvers || []) if (m.type in counts) counts[m.type]++;
-  if (track.maneuvers) rows.push(["Moves", `${plural(counts.tack, "tack")}, ${plural(counts.gybe, "gybe")}`, track.wind_from_source === "guessed" ? "wind direction guessed" : ""]);
+  if (sky.precip_in) return "rain";
+  if (sky.cloud_pct == null) return "unknown";
+  return sky.cloud_pct < 25 ? "sun" : sky.cloud_pct < 70 ? "partly" : "cloud";
+}
 
-  el.replaceChildren(
-    ...rows.map(([k, v, src]) => {
-      const div = document.createElement("div");
-      div.className = "cond-row";
-      div.innerHTML = `<span class="cond-k"></span><span class="cond-v"></span><span class="cond-src"></span>`;
-      div.querySelector(".cond-k").textContent = k;
-      div.querySelector(".cond-v").textContent = v;
-      div.querySelector(".cond-src").textContent = src;
-      return div;
-    })
-  );
+const SUN = '<circle cx="12" cy="12" r="4.2" fill="#f2b630"/><g stroke="#f2b630" stroke-width="2" stroke-linecap="round">' +
+  [0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="12" y1="2.5" x2="12" y2="4.8" transform="rotate(${a} 12 12)"/>`).join("") + "</g>";
+const CLOUD = (dx = 0, dy = 0) =>
+  `<path transform="translate(${dx} ${dy})" d="M7.5 19h9.2a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-9.9 1.1A3.3 3.3 0 0 0 7.5 19z" fill="#e9eef3" stroke="#7d8b99" stroke-width="1.5" stroke-linejoin="round"/>`;
+const ICONS = {
+  sun: SUN,
+  partly: `<g transform="translate(-3 -3) scale(.85)">${SUN}</g>${CLOUD(1.5, 1)}`,
+  cloud: CLOUD(0, -1),
+  fog: CLOUD(0, -4) + '<g stroke="#7d8b99" stroke-width="1.6" stroke-linecap="round"><line x1="5" y1="19" x2="19" y2="19"/><line x1="7" y1="22" x2="17" y2="22"/></g>',
+  rain: CLOUD(0, -4) + '<g stroke="#2b7bd6" stroke-width="1.8" stroke-linecap="round"><line x1="9" y1="18" x2="8" y2="21.5"/><line x1="13" y1="18" x2="12" y2="21.5"/><line x1="17" y1="18" x2="16" y2="21.5"/></g>',
+  snow: CLOUD(0, -4) + '<g fill="#7aa7d6"><circle cx="9" cy="19.5" r="1.2"/><circle cx="13" cy="21" r="1.2"/><circle cx="16.5" cy="19.5" r="1.2"/></g>',
+  storm: CLOUD(0, -4) + '<path d="M13 16l-3 4h3l-1.5 3.5" fill="none" stroke="#f2b630" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  unknown: CLOUD(0, -1),
+};
+const icon = (kind, size = 26) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[kind] || ICONS.unknown}</svg>`;
+
+// The arrow is drawn pointing down (south), which is the way a north wind
+// blows, so rotating it by the "from" direction makes it point downwind.
+const windArrow = (fromDeg) =>
+  `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="transform:rotate(${fromDeg ?? 0}deg)">` +
+  '<path d="M12 3v16M6.5 13.5L12 20l5.5-6.5" fill="none" stroke="#0b3d5c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function renderWeatherButton(btn, track) {
+  const w = track.weather;
+  btn.hidden = false;
+  const kind = skyKind(w && w.sky);
+  const rows = [];
+  if (w && w.air) rows.push([icon(kind, 22), `${Math.round(w.air.f)}°F`, "air"]);
+  if (w && w.wind) {
+    rows.push([w.wind.from_deg != null ? windArrow(w.wind.from_deg) : "", `${fmtKn(w.wind.avg_kn)} kts`, w.wind.from_text ? `from ${w.wind.from_text}` : "wind"]);
+    if (w.wind.gust_kn != null) rows.push(["", `${fmtKn(w.wind.gust_kn)} kts`, "gusts"]);
+  }
+  const body = rows.length
+    ? rows.map(([ic, v, k]) => `<div class="wx-row"><span class="wx-ic">${ic}</span><b>${v}</b><span class="wx-k">${k}</span></div>`).join("")
+    : `<div class="wx-none">No weather saved for this sail yet.</div>`;
+  btn.innerHTML = `<span class="wx-icon">${icon(kind)}</span><span class="wx-body">${body}</span>`;
+  btn.title = w && w.wind ? windText(w.wind) : "Weather";
+  setOpen(btn, btn.getAttribute("aria-expanded") === "true");
+  btn.onclick = () => setOpen(btn, btn.getAttribute("aria-expanded") !== "true");
+}
+
+function setOpen(btn, open) {
+  btn.setAttribute("aria-expanded", open);
+  btn.classList.toggle("open", open);
 }
 
 function drawOnMap(map, track) {
   if (layer) layer.remove();
-  if (arrow) arrow.remove();
   layer = L.layerGroup().addTo(map);
 
   for (const m of track.maneuvers || []) {
@@ -88,22 +113,5 @@ function drawOnMap(map, track) {
     })
       .bindTooltip(`${label} · ${Math.abs(m.turn)}° to ${m.turn > 0 ? "starboard" : "port"}`)
       .addTo(layer);
-  }
-
-  const wind = track.weather && track.weather.wind;
-  if (wind && wind.from_deg != null) {
-    const Arrow = L.Control.extend({
-      onAdd() {
-        const div = L.DomUtil.create("div", "wind-arrow");
-        // The arrow is drawn pointing down (south), which is the way a north
-        // wind blows, so rotating it by the "from" direction makes it point downwind.
-        div.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40" style="transform:rotate(${wind.from_deg}deg)">
-            <path d="M20 4 L20 30 M12 22 L20 32 L28 22" fill="none" stroke="#0b3d5c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <div>${fmtKn(wind.avg_kn)} kn</div>`;
-        div.title = `Wind from ${wind.from_text}`;
-        return div;
-      },
-    });
-    arrow = new Arrow({ position: "topright" }).addTo(map);
   }
 }

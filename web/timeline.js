@@ -40,9 +40,6 @@ function render(root, points, map) {
   const sig = { signal: off.signal };
 
   root.innerHTML = `
-    <div class="tl-bar">
-      <b>Speed <span class="tl-unit">(kn)</span></b>
-    </div>
     <div class="tl-readout"></div>
     <div class="tl-wrap"><canvas aria-label="Speed over ground over time"></canvas></div>`;
   const q = (s) => root.querySelector(s);
@@ -122,10 +119,9 @@ function render(root, points, map) {
       ctx.beginPath(); ctx.moveTo(Math.round(px) + 0.5, PAD.t); ctx.lineTo(Math.round(px) + 0.5, PAD.t + ph); ctx.stroke();
       ctx.fillStyle = css("--tl-line"); ctx.strokeStyle = css("--tl-surface"); ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-      readout.innerHTML = `<b>${vals[hover].toFixed(1)} kn</b> · ${fmtElapsed(points[hover][0] - t0)} in`;
+      readout.innerHTML = `SOG <b>${vals[hover].toFixed(1)} kn</b> · ${fmtElapsed(points[hover][0] - t0)} in`;
     } else {
-      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-      readout.textContent = `avg ${avg.toFixed(1)} · max ${Math.max(...vals).toFixed(1)} kn · touch the chart to explore`;
+      readout.textContent = "SOG (kn)";
     }
   }
 
