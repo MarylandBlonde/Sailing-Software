@@ -133,3 +133,16 @@ def test_slow_rounded_gybes():
     assert [m.kind for m in found] == ["gybe", "gybe"]
     # Marked where the heading passes 180: seconds 90 and 210 (heading looks 3 s ahead).
     assert 85 <= found[0].index <= 92 and 205 <= found[1].index <= 212
+
+
+def test_follows_a_wind_shift_during_the_sail():
+    # Two identical swings from 150 to 210 degrees, ten minutes apart. The wind
+    # is from the north for the first and has backed to 300 for the second.
+    # With the north wind both swing through dead downwind (180): two gybes.
+    # With the readings, the second swing is a turn (dead downwind is now 120).
+    legs = [(150, 60), (210, 60)] + [(150, 600)] + [(210, 60)]
+    points = synthetic_track(legs)
+    samples = [[0, 5, 0, None], [360, 5, 0, None], [720, 5, 300, None], [1080, 5, 300, None]]
+    assert [m.kind for m in detect_maneuvers(points, wind_from=0)] == ["gybe", "gybe", "gybe"]
+    kinds = [m.kind for m in detect_maneuvers(points, wind_from=0, wind_samples=samples)]
+    assert kinds == ["gybe", "gybe", "turn"]
