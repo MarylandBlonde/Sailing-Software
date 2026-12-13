@@ -8,6 +8,9 @@ How it works, in plain terms:
    (60 degrees or more) from the heading 10 seconds earlier. Each of those is a
    "maneuver". We add up the heading change second by second, so we know which
    way the boat turned and by how much, even for turns past 180 degrees.
+   Slow, rounded tacks and gybes (a minute-long swing through dead downwind,
+   say) are too gentle for that check, so we also watch for the heading
+   settling on one side of the wind and then on the other side.
 3. Decide what kind of maneuver it was, using the wind direction:
    - tack: the bow turned through the wind (the boat passed head to wind)
    - gybe: the stern turned through the wind (passed dead downwind)
@@ -33,6 +36,9 @@ MIN_TURN_DEG = 60  # smallest heading change counted as a maneuver
 MERGE_S = 20  # turns closer together than this are one maneuver
 MAX_GAP_S = 3  # a longer gap in the data breaks the track
 MAX_SLOW_S = 15  # a longer slow patch (no usable heading) breaks the track
+CROSS_MARGIN_DEG = 20  # a slow tack/gybe must settle this far either side of the wind
+WIND_WINDOW_S = 9 * 60  # wind readings this close to a moment are blended for it
+MAX_CROSS_S = 90  # ...and get from one side to the other within this time
 STOPPED_KN = 0.3  # slower than this the boat has stopped, not just slowed in a tack
 MAX_STOPPED_S = 3  # stopping for longer than this breaks the track
 
@@ -188,18 +194,76 @@ def _apex(points: list[TrackPoint], idx: list[int]) -> int:
     return max(idx, key=offset)
 
 
-def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -> list[Maneuver]:
+def _crossings(points, headings, run, axis_at):
+    """Slow tacks or gybes: places where the heading swings from one side of
+    `axis` (straight into the wind, or dead downwind) to the other.
+
+    The boat must settle at least CROSS_MARGIN_DEG on each side, so wobbling
+    around dead downwind doesn't count, and the swing must stay on that half
+    of the compass and take no longer than MAX_CROSS_S.
+    `axis_at(i)` gives the axis direction at point i, since the wind shifts.
+    Yields (start, end) positions in `run` and the point index where it crossed.
+    """
+    side, last = 0, None  # side settled on (-1/+1) and where it was last seen
+    for j, i in enumerate(run):
+        off = angle_diff(axis_at(i), headings[i])
+        if abs(off) >= 90:  # on the other half of the compass: start over
+            side, last = 0, None
+            continue
+        now = 1 if off >= CROSS_MARGIN_DEG else -1 if off <= -CROSS_MARGIN_DEG else 0
+        if now == 0:
+            continue
+        if side == -now and (points[i].time - points[run[last]].time).total_seconds() <= MAX_CROSS_S:
+            # The point between where the heading passed straight through the axis.
+            cross = min(range(last, j + 1), key=lambda k: abs(angle_diff(axis_at(run[k]), headings[run[k]])))
+            yield last, j, run[cross]
+        side, last = now, j
+
+
+def wind_lookup(points: list[TrackPoint], wind_from: float | None, wind_samples: list | None):
+    """A function giving the wind direction at point i.
+
+    wind_samples are station readings as [seconds from sail start, knots,
+    from degrees, ...] (every 6 minutes for NOAA). Each point uses a
+    distance-weighted average of the readings within WIND_WINDOW_S of it, so
+    the direction follows shifts during the sail. Points with no reading
+    nearby use `wind_from`, the average for the whole sail.
+    """
+    samples = [(s[0], s[2]) for s in (wind_samples or []) if s[2] is not None]
+    if not samples or not points:
+        return lambda i: wind_from
+    t0 = points[0].time
+    cache: dict[int, float | None] = {}
+
+    def at(i: int) -> float | None:
+        if i not in cache:
+            t = (points[i].time - t0).total_seconds()
+            near = [(deg, 1 - abs(t - st) / WIND_WINDOW_S) for st, deg in samples if abs(t - st) < WIND_WINDOW_S]
+            mean = circular_mean([d for d, _ in near], [w for _, w in near]) if near else None
+            cache[i] = mean if mean is not None else wind_from
+        return cache[i]
+
+    return at
+
+
+def detect_maneuvers(
+    points: list[TrackPoint], wind_from: float | None = None, wind_samples: list | None = None
+) -> list[Maneuver]:
     """Find the tacks, gybes and other big turns in a sail.
 
-    wind_from: compass direction the wind blew from. If not given, it is
-    estimated from the track with `estimate_wind_from`.
+    wind_from: compass direction the wind blew from, on average. If not given,
+    it is estimated from the track with `estimate_wind_from`.
+    wind_samples: optional readings through the sail ([seconds from start,
+    knots, from degrees, ...]), so wind shifts during the sail are followed.
     """
     headings = usable_headings(points)
     if wind_from is None:
         wind_from = estimate_wind_from(points, headings)
+    wind_at = wind_lookup(points, wind_from, wind_samples)
     maneuvers: list[Maneuver] = []
 
     for run in _runs(points, headings):
+        spans: list[tuple[int, int]] = []  # (first, last) point of each turn found
         times = [points[i].time for i in run]
         # Unwrapped heading: keeps counting past 360 so turns add up correctly.
         unwrapped = [headings[run[0]]]
@@ -242,13 +306,15 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
             turn = unwrapped[a] - unwrapped[b]
             if abs(turn) < MIN_TURN_DEG:
                 continue
+            spans.append((run[b], run[a]))
             whole_turn = list(range(run[b], run[a] + 1))  # slow points included
             i = _apex(points, whole_turn)
             span = [points[j].speed_kn or 0 for j in whole_turn]
             heading_before = headings[run[b]] % 360
+            wind_here = wind_at(i)
             maneuvers.append(
                 Maneuver(
-                    kind=classify(heading_before, turn, wind_from) if wind_from is not None else "turn",
+                    kind=classify(heading_before, turn, wind_here) if wind_here is not None else "turn",
                     time=points[i].time,
                     index=i,
                     lat=points[i].lat,
@@ -261,4 +327,29 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
                     speed_after_kn=points[run[a]].speed_kn or 0,
                 )
             )
+        if wind_from is not None:
+            for kind, flip in (("tack", 0), ("gybe", 180)):
+                axis_at = lambda i, flip=flip: (wind_at(i) + flip) % 360  # noqa: E731
+                for j0, j1, jx in _crossings(points, headings, run, axis_at):
+                    if any(first <= jx <= last for first, last in spans):
+                        continue  # already found as a quicker turn
+                    turn = sum(angle_diff(headings[x], headings[y]) for x, y in zip(run[j0:j1], run[j0 + 1 : j1 + 1]))
+                    whole_turn = range(run[j0], run[j1] + 1)
+                    spans.append((run[j0], run[j1]))
+                    maneuvers.append(
+                        Maneuver(
+                            kind=kind,
+                            time=points[jx].time,
+                            index=jx,
+                            lat=points[jx].lat,
+                            lon=points[jx].lon,
+                            heading_before=headings[run[j0]] % 360,
+                            heading_after=headings[run[j1]] % 360,
+                            turn_deg=turn,
+                            speed_before_kn=points[run[j0]].speed_kn or 0,
+                            min_speed_kn=min(points[x].speed_kn or 0 for x in whole_turn),
+                            speed_after_kn=points[run[j1]].speed_kn or 0,
+                        )
+                    )
+    maneuvers.sort(key=lambda m: m.index)
     return maneuvers

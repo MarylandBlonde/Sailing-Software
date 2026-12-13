@@ -108,11 +108,11 @@ def weather_extras(points: list[TrackPoint], get_json=None) -> dict:
         # "measured" when wind_from came from a station or weather model,
         # "guessed" when tacks/gybes were labelled from the track shape alone.
         "wind_from_source": wind.get("source") or "guessed",
-        "maneuvers": maneuver_rows(points, wind_from),
+        "maneuvers": maneuver_rows(points, wind_from, wind.get("samples")),
     }
 
 
-def maneuver_rows(points: list[TrackPoint], wind_from: float | None) -> list[dict]:
+def maneuver_rows(points: list[TrackPoint], wind_from: float | None, wind_samples: list | None = None) -> list[dict]:
     t0 = points[0].time
     return [
         {
@@ -123,7 +123,7 @@ def maneuver_rows(points: list[TrackPoint], wind_from: float | None) -> list[dic
             "turn": round(m.turn_deg),
             "type": m.kind,
         }
-        for m in detect_maneuvers(points, wind_from=wind_from)
+        for m in detect_maneuvers(points, wind_from=wind_from, wind_samples=wind_samples)
     ]
 
 
@@ -333,7 +333,8 @@ def recalc(store: SupabaseStore | None = None) -> int:
             old_raw = store.download("tracks", row["track_path"])
             old = json.loads(old_raw) if old_raw else {}
             extras = {k: old[k] for k in ("weather", "wind_from", "wind_from_source") if k in old}
-            extras["maneuvers"] = maneuver_rows(sail.points, old.get("wind_from"))
+            old_wind = (old.get("weather") or {}).get("wind") or {}
+            extras["maneuvers"] = maneuver_rows(sail.points, old.get("wind_from"), old_wind.get("samples"))
             data = track_json(sail, extras)
             store.upload("tracks", row["track_path"], data, "application/json")
             numbers = {
