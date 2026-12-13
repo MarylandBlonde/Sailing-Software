@@ -132,8 +132,10 @@ function drawTrack(points, maxKn) {
   if (!map) {
     // No +/- buttons: pinch to zoom on the phone.
     map = L.map("map", { zoomControl: false, preferCanvas: true });
+    // OpenStreetMap's licence needs its credit on the map; the "Leaflet" part doesn't.
+    map.attributionControl.setPrefix(false);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
+      attribution: "&copy; OpenStreetMap",
       maxZoom: 19,
     }).addTo(map);
   }
