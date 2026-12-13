@@ -9,6 +9,7 @@ The first milestone is reached: sessions come off the Garmin Instinct 2 automati
 - **Watch pauses left out of session time.** Time paused on the watch (at the dock or on the coach boat) no longer counts. Pauses show as small pause and resume badges on the map and a gap in the speed timeline. Pauses under a minute still count as sailing time, with no break in the track. Session time starts from Garmin's own timer.
 - **Pause badges come in pairs.** Hover or tap a pause badge to light up its matching resume badge.
 - **Better tack and gybe detection.** Slow, rounded tacks and gybes are now caught, and the labels follow wind shifts during the session.
+- **Show or hide tack and gybe marks.** A new map button turns the T and G marks on or off, and the app remembers your choice. When zoomed out, marks shrink to small dots so busy practice sessions stay readable.
 - **Wind arrow follows the timeline.** As you scrub the timeline, the wind arrow turns to the wind at that moment.
 - **Phone dashboard.** The dashboard works on phones, with a bigger calendar and session tiles.
 - **Map and timeline polish.** Sharper map tiles under the track, and the top-speed dot sits on the speed line.
