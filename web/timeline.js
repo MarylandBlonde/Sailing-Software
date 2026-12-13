@@ -133,7 +133,10 @@ function render(root, points, map, canEdit = false, pauses = []) {
     // the line to it there instead of letting the extra averaging shave it off.
     let maxIdx = 0;
     for (let i = 1; i < vals.length; i++) if (vals[i] > vals[maxIdx]) maxIdx = i;
-    lineVals[maxIdx] = vals[maxIdx];
+    // Around the top speed, use the 5 s values so the peak rises naturally
+    // to it instead of a one-pixel spike.
+    const tMax = points[maxIdx][0];
+    for (let i = 0; i < vals.length; i++) if (Math.abs(points[i][0] - tMax) <= drawWindow) lineVals[i] = vals[i];
     let pin = null;
     ctx.strokeStyle = css("--tl-line"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
     ctx.beginPath();
@@ -142,13 +145,20 @@ function render(root, points, map, canEdit = false, pauses = []) {
     const strokeRun = () => {
       flushCol();
       if (!run.length) return;
+      // A Catmull-Rom curve: smooth, and it passes through every column
+      // point (so the top-speed point stays on the line). Control points
+      // are kept inside the plot so the curve can't swing below 0.
+      const clampY = (v) => Math.min(PAD.t + ph, Math.max(PAD.t, v));
       ctx.moveTo(run[0][0], run[0][1]);
       if (run.length === 1) ctx.lineTo(run[0][0] + 0.1, run[0][1]);
-      for (let k = 1; k < run.length - 1; k++) {
-        const mx = (run[k][0] + run[k + 1][0]) / 2, my = (run[k][1] + run[k + 1][1]) / 2;
-        ctx.quadraticCurveTo(run[k][0], run[k][1], mx, my);
+      for (let k = 0; k < run.length - 1; k++) {
+        const p0 = run[Math.max(0, k - 1)], p1 = run[k], p2 = run[k + 1], p3 = run[Math.min(run.length - 1, k + 2)];
+        ctx.bezierCurveTo(
+          p1[0] + (p2[0] - p0[0]) / 6, clampY(p1[1] + (p2[1] - p0[1]) / 6),
+          p2[0] - (p3[0] - p1[0]) / 6, clampY(p2[1] - (p3[1] - p1[1]) / 6),
+          p2[0], p2[1],
+        );
       }
-      if (run.length > 1) ctx.lineTo(run[run.length - 1][0], run[run.length - 1][1]);
       run = []; col = null;
     };
     for (let i = 0; i < points.length; i++) {
