@@ -10,7 +10,7 @@ Building an alternative to ChartedSails, etc. I'm not trying to drop $40 a month
 - `sailing/sync.py` copies new sails from Garmin Connect into Supabase. `.github/workflows/sync.yml` runs it every 2 hours.
 - To add wind and weather to sails saved before that feature: Actions > Sync sails from Garmin > Run workflow, and pick "only sails without it" under weather.
 - `supabase/schema.sql` sets up the database table and storage buckets (run once in Supabase's SQL Editor).
-- `web/` is the phone app: sign in, see your sails, tap one to see the course coloured by speed, a wind arrow, tack (T) and gybe (G) markers, and the wind and weather. It's a static web app you can install on your phone's home screen. `netlify.toml` tells Netlify to host it.
+- `web/` is the phone app: sign in, see your sails, tap one to see the course coloured by speed, a wind arrow, tack (T) and gybe (G) markers, and the wind and weather. It's a static web app you can install on your phone's home screen. It's hosted free on Cloudflare Pages at https://mdsails.pages.dev (output directory `web`, no build command, build watch path `web/*`).
 - `supabase/app_access.sql` lets signed-in app users read sails (run once in Supabase's SQL Editor).
 - `tests/` checks the reader against a real sail (`tests/data/sample_sail.fit`).
 
