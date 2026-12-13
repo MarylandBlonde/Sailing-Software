@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 
-from .fit_reader import TrackPoint
+from .fit_reader import EARTH_RADIUS_M, TrackPoint
 
 # Tuning knobs. These were chosen on a small dinghy sailing at 2 to 4 knots.
 MIN_SPEED_KN = 0.8  # slower than this, the heading is too noisy to trust
@@ -145,6 +145,34 @@ def estimate_wind_from(points: list[TrackPoint], headings: list[float | None] | 
     return float((axis + 180) % 360)
 
 
+def _apex(points: list[TrackPoint], idx: list[int]) -> int:
+    """The point of the turn itself: the one furthest out from the straight line
+    joining where the turn started and where it ended.
+
+    We use positions rather than headings here, because the heading is worked
+    out from a few seconds ahead and so changes a little before the boat turns.
+    """
+    start, end = points[idx[0]], points[idx[-1]]
+    lat0 = math.radians(start.lat)
+
+    def xy(p: TrackPoint) -> tuple[float, float]:  # metres east and north of start
+        return (
+            math.radians(p.lon - start.lon) * EARTH_RADIUS_M * math.cos(lat0),
+            math.radians(p.lat - start.lat) * EARTH_RADIUS_M,
+        )
+
+    ex, ey = xy(end)
+    chord = math.hypot(ex, ey)
+
+    def offset(i: int) -> float:
+        x, y = xy(points[i])
+        if chord < 5:  # came back to where it started: furthest from there
+            return math.hypot(x - ex / 2, y - ey / 2)
+        return abs(x * ey - y * ex) / chord
+
+    return max(idx, key=offset)
+
+
 def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -> list[Maneuver]:
     """Find the tacks, gybes and other big turns in a sail.
 
@@ -193,14 +221,13 @@ def detect_maneuvers(points: list[TrackPoint], wind_from: float | None = None) -
                 groups.append([c])
 
         for group in groups:
-            k, b, a, _ = max(group, key=lambda c: abs(c[3]))
             # Measure the whole turn from the start of the group to its end.
             b = min(c[1] for c in group)
             a = max(c[2] for c in group)
             turn = unwrapped[a] - unwrapped[b]
             if abs(turn) < MIN_TURN_DEG:
                 continue
-            i = run[k]
+            i = _apex(points, run[b : a + 1])
             span = [points[run[j]].speed_kn or 0 for j in range(b, a + 1)]
             heading_before = headings[run[b]] % 360
             maneuvers.append(
