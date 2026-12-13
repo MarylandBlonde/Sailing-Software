@@ -5,8 +5,8 @@ import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
 import { isEditor, initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, confirmBox, toast } from "./edits.js";
 
-// Wide screens (desktop) get the v2 dashboard; phones keep the simple list.
-const desktop = window.matchMedia("(min-width: 900px)");
+// Phones and desktops both get the v2 dashboard (style.css lays it out
+// one column on a phone).
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -54,10 +54,10 @@ export function smoothSpeeds(points, windowS = 10) {
 function show(view, title) {
   // Remember where the dashboard was scrolled to, for coming back from a sail.
   if (!$("dash-view").hidden && view !== "dash-view") dashScroll = $("dash-view").scrollTop;
-  for (const id of ["signin-view", "list-view", "dash-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
+  for (const id of ["signin-view", "dash-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
   // The sail view is a full-screen map with its own floating buttons.
   document.querySelector("header").hidden = view === "sail-view";
-  $("settings-btn").hidden = view !== "list-view" && view !== "dash-view";
+  $("settings-btn").hidden = view !== "dash-view";
   $("settings-back").hidden = view !== "settings-view";
   $("title").textContent = title;
 }
@@ -88,8 +88,6 @@ function fmtDuration(s) {
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
 }
 const fmtNm = (m) => (m ? `${(m / 1852).toFixed(2)} nm` : "");
-const fmtDate = (iso) =>
-  new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 // Sign in
 
@@ -134,33 +132,6 @@ async function loadSails() {
   await initEdits(supabase);
   sailsCache = applyEdits(sailsRaw);
   return sailsCache;
-}
-
-async function showList() {
-  show("list-view", "Sails");
-  const list = $("sail-list");
-  $("list-status").textContent = "Loading…";
-  try {
-    const sails = await loadSails();
-    list.replaceChildren(
-      ...sails.map((s) => {
-        const li = document.createElement("li");
-        li.innerHTML = `<div class="sail-name"></div><div class="sail-meta"></div>`;
-        li.querySelector(".sail-name").textContent = s.name || "Sail";
-        li.querySelector(".sail-meta").textContent = [
-          fmtDate(s.start_time),
-          fmtDuration(s.duration_s),
-          fmtNm(s.distance_m),
-          s.max_speed_kn ? `max ${s.max_speed_kn.toFixed(1)} kn` : "",
-        ].filter(Boolean).join(" · ");
-        li.onclick = () => (location.hash = `#sail/${s.garmin_id}`);
-        return li;
-      })
-    );
-    $("list-status").textContent = sails.length ? "" : "No sails yet. They appear here after the next sync.";
-  } catch (e) {
-    $("list-status").textContent = `Couldn't load sessions: ${e.message}`;
-  }
 }
 
 // One sail on the map
@@ -381,7 +352,7 @@ document.addEventListener("trim-request", async (e) => {
 async function showSail(id) {
   const sails = await loadSails();
   const sail = sails.find((s) => String(s.garmin_id) === id);
-  if (!sail) return showList();
+  if (!sail) return showDashboard();
   show("sail-view", sail.name || "Sail");
   $("sail-date").textContent = ymd(new Date(sail.start_time));
   $("sail-stats").innerHTML = `<div class="stats-msg">Loading track…</div>`;
@@ -418,11 +389,9 @@ async function route() {
   if (location.hash === "#settings") return showSettings();
   const m = location.hash.match(/^#sail\/(\d+)$/);
   if (m) return showSail(m[1]);
-  return desktop.matches ? showDashboard() : showList();
+  return showDashboard();
 }
 
-// Resizing the window across the phone/desktop width swaps list and dashboard.
-desktop.addEventListener("change", () => { if (!location.hash) route(); });
 
 $("signin-form").addEventListener("submit", signIn);
 $("back").onclick = () => (location.hash = "");

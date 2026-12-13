@@ -33,9 +33,6 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .error { color: #b3261e; min-height: 1em; margin: 0; }
 .muted { color: var(--muted); text-align: center; }
 
-#sail-list { list-style: none; margin: 0; padding: 8px; overflow-y: auto; }
-#sail-list li { background: var(--card); border-radius: 10px; margin-bottom: 8px; padding: 12px 14px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-#sail-list li:active { background: #e8eef3; }
 .sail-name { font-weight: 600; }
 .sail-meta { font-size: 14px; color: var(--muted); margin-top: 2px; }
 
@@ -335,3 +332,41 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .account-row:active { background: none; }
 .role-badge { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef0f3; color: #5f6f7f; }
 .role-badge.admin { background: #e3f0ff; color: #1d5fbf; }
+
+/* Phone-only parts of the session cards (hidden on desktop) */
+.sess-boat, .sess-sub, .sess-stats { display: none; }
+.dash-version { margin-top: 6px; }
+
+/* ---------- v2 on a phone: one column ---------- */
+@media (max-width: 899px) {
+  .dash { padding: 16px 12px 28px; }
+  .dash-head { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 14px; }
+  .dash-head h2 { font-size: 22px; }
+  .chip { min-width: 0; flex: 0 1 auto; padding: 4px 12px 5px; }
+  .dash-grid { gap: 12px; }
+  .stats-card { gap: 16px; padding: 14px 16px; }
+  .stat-hours { padding-left: 16px; }
+  .stat-v { font-size: 26px; }
+  .hours-chart { height: 52px; }
+  .cal-card { padding: 14px 16px 16px; overflow-x: auto; }
+  .cal-card h3 { font-size: 16px; margin-bottom: 10px; }
+  .map-card { min-height: 0; height: 300px; }
+  #overview-map .leaflet-control-zoom { display: none; } /* pinch to zoom */
+
+  .sessions-title { margin: 22px 2px 10px; font-size: 18px; }
+  .sessions { grid-template-columns: 1fr; gap: 12px; }
+  .sess-card { display: flex; flex-direction: column-reverse; }
+  .sess-card:hover, .sess-card:focus-visible { transform: none; background: #fff; box-shadow: 0 1px 3px rgba(16,24,40,.08), 0 0 0 1px rgba(16,24,40,.04); }
+  .sess-card:active { background: #f4f5f7; }
+  .sess-map { height: 230px; }
+  .sess-info { padding: 12px 14px 12px; }
+  .sess-title { display: flex; align-items: center; gap: 8px; font-size: 18px; padding-right: 40px; }
+  .sess-boat { display: flex; }
+  .sess-date, .sess-place, .sess-row { display: none; }
+  .sess-sub { display: block; font-size: 14px; color: var(--muted); margin: 2px 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sess-stats { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr .9fr; gap: 4px; }
+  .sess-stats div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .sess-stats span { display: flex; align-items: center; height: 16px; font-size: 12px; color: var(--muted); }
+  .sess-stats b { font-size: 14.5px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sess-more { top: 6px; bottom: auto; right: 6px; }
+}
