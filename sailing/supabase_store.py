@@ -65,7 +65,9 @@ class SupabaseStore:
             self.session.post(
                 f"{self.url}/storage/v1/object/{bucket}/{path}",
                 data=data,
-                headers={"Content-Type": content_type, "x-upsert": "true"},
+                # no-cache: tracks get rewritten (e.g. when weather is added), so
+                # phones must check for a newer copy instead of keeping one for an hour.
+                headers={"Content-Type": content_type, "x-upsert": "true", "cache-control": "no-cache"},
                 timeout=self.timeout,
             )
         )

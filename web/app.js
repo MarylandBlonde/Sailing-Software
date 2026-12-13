@@ -113,10 +113,17 @@ async function showList() {
 
 // One sail on the map
 
+// Always check for a newer copy of the track (the sync can add wind, weather
+// and tacks to a sail after it was first saved). "no-cache" still lets the
+// browser reuse its copy when the file hasn't changed.
 async function loadTrack(sail) {
-  const { data, error } = await supabase.storage.from("tracks").download(sail.track_path);
-  if (error) throw error;
-  return JSON.parse(await data.text());
+  const { data } = await supabase.auth.getSession();
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/authenticated/tracks/${sail.track_path}`, {
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${data.session?.access_token}` },
+    cache: "no-cache",
+  });
+  if (!res.ok) throw new Error(`track download failed (${res.status})`);
+  return res.json();
 }
 
 function drawTrack(points, maxKn) {
