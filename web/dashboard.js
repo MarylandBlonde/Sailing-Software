@@ -323,7 +323,7 @@ async function renderOverview(sails) {
 // the live map is thrown away. Scrolling then just shows pictures (nothing
 // reloads), and only one WebGL map exists at a time. Pictures are kept for
 // this browser tab (sessionStorage), so coming back later is instant too.
-const SNAP_KEY = "sails.snap.v1.";
+const SNAP_KEY = "sails.snap.v2."; // v2: drops blank pictures saved by v1
 const snapQueue = [];
 let snapping = false;
 
@@ -347,7 +347,7 @@ function showPicture(el, url) {
 function queueCardMap(s, el) {
   let url = null;
   try { url = sessionStorage.getItem(SNAP_KEY + s.garmin_id); } catch { /* blocked */ }
-  if (url) return showPicture(el, url);
+  if (url && url.length > 2000) return showPicture(el, url);
   snapQueue.push([s, el]);
   if (!snapping) drainSnaps();
 }
@@ -390,6 +390,18 @@ async function drawCardMap(s, el) {
   if (!gl) { line.addTo(map); return; } // the fallback picture map: just leave it live
 
   await waitIdle(gl, 8000);
+  // If the dashboard was hidden meanwhile (you opened a session), the map has
+  // no size and would be saved as a blank picture: wait, re-fit, redraw.
+  while (el.isConnected && (!el.clientWidth || !gl.getCanvas().width)) {
+    await sleep(500);
+    if (el.clientWidth) {
+      map.invalidateSize();
+      gl.resize();
+      if (segs.length) map.fitBounds(line.getBounds(), { padding: [18, 18] });
+      await waitIdle(gl, 8000);
+    }
+  }
+  if (!el.isConnected) { map.remove(); return; }
   try {
     const src = gl.getCanvas();
     const w = el.clientWidth, h = el.clientHeight;
@@ -407,6 +419,7 @@ async function drawCardMap(s, el) {
       g.stroke();
     }
     const url = c.toDataURL("image/jpeg", 0.88);
+    if (url.length < 2000) throw new Error("picture came out empty");
     map.remove();
     showPicture(el, url);
     try { sessionStorage.setItem(SNAP_KEY + s.garmin_id, url); } catch { /* full: keep it in the page only */ }
