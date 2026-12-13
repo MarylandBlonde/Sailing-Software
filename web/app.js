@@ -168,6 +168,7 @@ async function showSail(id) {
   $("sail-stats").innerHTML = "<span>Loading track…</span>";
   $("legend").replaceChildren();
   $("timeline").replaceChildren();
+  $("conditions").replaceChildren();
   try {
     const track = await loadTrack(sail);
     const points = track.points; // [seconds, lat, lon, knots, heading]
