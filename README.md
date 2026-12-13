@@ -4,7 +4,7 @@ Building an alternative to ChartedSails, etc. I'm not trying to drop $40 a month
 ## What's here so far
 
 - `sailing/fit_reader.py` reads a Garmin `.FIT` activity into a track: time, position, speed (knots) and heading, plus the sail's summary.
-- `scripts/preview_map.py` draws a sail on a map as an HTML file, coloured by speed, with tacks and gybes marked and a speed over ground timeline underneath (knots, mph or km/h, with optional smoothing). Hover the timeline to see where the boat was.
+- `scripts/preview_map.py` draws a sail on a map as an HTML file, coloured by speed, with tacks and gybes marked and a speed over ground timeline underneath (knots, smoothed over 5 seconds). Hover the timeline to see where the boat was.
 - `sailing/maneuvers.py` finds tacks, gybes and other big turns. It needs the wind direction: pass `--wind-from 270` (degrees the wind came from) to the preview script, or it makes a rough guess from the track.
 - `sailing/weather.py` finds the wind and weather for a sail from the closest data: the nearest NOAA station that recorded wind (and air/water temperature) during the sail, every 6 minutes, and Open-Meteo's weather model at the sail's location for sky and rain (and wind, if no station is within 25 nm). The sync saves it in each track, along with tacks and gybes labelled using that wind.
 - `sailing/sync.py` copies new sails from Garmin Connect into Supabase. `.github/workflows/sync.yml` runs it every 2 hours.

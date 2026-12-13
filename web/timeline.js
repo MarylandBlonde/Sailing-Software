@@ -5,11 +5,11 @@
 // on screen; track.points is [[seconds, lat, lon, knots, heading], ...].
 // This module draws into <div id="timeline">.
 
-const UNITS = { kn: [1, "kn"], mph: [1.150779, "mph"], kmh: [1.852, "km/h"] };
-const SMOOTHING = [["1", "off"], ["5", "5 s"], ["15", "15 s"], ["30", "30 s"]];
+// 5 s smoothing irons out GPS jitter but keeps the few-second speed dip
+// through a dinghy tack or gybe visible; longer windows blur it away.
+const SMOOTH_S = 5;
 const GAP_S = 10; // break the line where the watch lost GPS for longer than this
 const PAD = { l: 30, r: 8, t: 8, b: 20 };
-const STORE = "sogTimeline";
 
 let cleanup = null;
 
@@ -41,27 +41,16 @@ function render(root, points, map) {
 
   root.innerHTML = `
     <div class="tl-bar">
-      <b>Speed <span class="tl-unit"></span></b>
-      <select class="tl-units" aria-label="Units">
-        <option value="kn">knots</option><option value="mph">mph</option><option value="kmh">km/h</option>
-      </select>
-      <select class="tl-smooth" aria-label="Smoothing">
-        ${SMOOTHING.map(([v, l]) => `<option value="${v}">${v === "1" ? "no smoothing" : `smooth ${l}`}</option>`).join("")}
-      </select>
+      <b>Speed <span class="tl-unit">(kn)</span></b>
     </div>
     <div class="tl-readout"></div>
     <div class="tl-wrap"><canvas aria-label="Speed over ground over time"></canvas></div>`;
   const q = (s) => root.querySelector(s);
-  const unitsEl = q(".tl-units"), smoothEl = q(".tl-smooth"), readout = q(".tl-readout");
+  const readout = q(".tl-readout");
   const wrap = q(".tl-wrap"), canvas = q("canvas"), ctx = canvas.getContext("2d");
   const totalS = points[points.length - 1][0] - points[0][0] || 1;
   const t0 = points[0][0];
 
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
-    if (saved.units in UNITS) unitsEl.value = saved.units;
-    smoothEl.value = SMOOTHING.some(([v]) => v === saved.smooth) ? saved.smooth : "5";
-  } catch { smoothEl.value = "5"; }
 
   // Heading for the boat: where the watch was too slow to give one, keep the last known.
   const headings = [];
@@ -99,9 +88,7 @@ function render(root, points, map) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const [factor, label] = UNITS[unitsEl.value];
-    q(".tl-unit").textContent = `(${label})`;
-    const vals = speeds.map((v) => v * factor);
+    const vals = speeds;
     const top = Math.max(...vals, 0.5), step = niceStep(top), yMax = Math.ceil(top / step) * step;
     const pw = w - PAD.l - PAD.r, ph = h - PAD.t - PAD.b;
     const x = (s) => PAD.l + ((s - t0) / totalS) * pw;
@@ -135,10 +122,10 @@ function render(root, points, map) {
       ctx.beginPath(); ctx.moveTo(Math.round(px) + 0.5, PAD.t); ctx.lineTo(Math.round(px) + 0.5, PAD.t + ph); ctx.stroke();
       ctx.fillStyle = css("--tl-line"); ctx.strokeStyle = css("--tl-surface"); ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-      readout.innerHTML = `<b>${vals[hover].toFixed(1)} ${label}</b> · ${fmtElapsed(points[hover][0] - t0)} in`;
+      readout.innerHTML = `<b>${vals[hover].toFixed(1)} kn</b> · ${fmtElapsed(points[hover][0] - t0)} in`;
     } else {
       const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-      readout.textContent = `avg ${avg.toFixed(1)} · max ${Math.max(...vals).toFixed(1)} ${label} · touch the chart to explore`;
+      readout.textContent = `avg ${avg.toFixed(1)} · max ${Math.max(...vals).toFixed(1)} kn · touch the chart to explore`;
     }
   }
 
@@ -159,20 +146,13 @@ function render(root, points, map) {
     }
     draw();
   }
-  function update() {
-    speeds = smoothSpeeds(points, +smoothEl.value);
-    try { localStorage.setItem(STORE, JSON.stringify({ units: unitsEl.value, smooth: smoothEl.value })); } catch {}
-    draw();
-  }
-
   wrap.addEventListener("pointermove", (e) => setHover(nearest(e.clientX)), sig);
   wrap.addEventListener("pointerdown", (e) => setHover(nearest(e.clientX)), sig);
   wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setHover(null); }, sig);
-  unitsEl.addEventListener("change", update, sig);
-  smoothEl.addEventListener("change", update, sig);
   const ro = new ResizeObserver(() => draw());
   ro.observe(wrap);
-  update();
+  speeds = smoothSpeeds(points, SMOOTH_S);
+  draw();
 
   return () => { off.abort(); ro.disconnect(); boat.remove(); };
 }

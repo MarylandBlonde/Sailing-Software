@@ -6,8 +6,7 @@ The track is coloured by speed: blue is slow, red is fast, blending smoothly
 in between. Under the map is a
 timeline of speed over ground (SOG) for the whole sail. Hover or drag on it to
 see the speed at that moment and where the boat was on the map (a small
-boat icon pointing the way it was heading). The settings
-above the timeline switch units (knots, mph, km/h) and smoothing.
+boat icon pointing the way it was heading). Speeds are in knots, smoothed over 5 seconds.
 
 Tacks, gybes and other big turns are marked with dots you can hover over. Pass
 --wind-from with the direction the wind blew from (0 = north, 90 = east) if you
@@ -46,8 +45,6 @@ border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}}
 #timeline{{flex:0 0 auto;padding:6px 12px 8px;border-top:1px solid var(--axis);background:var(--surface)}}
 #tl-bar{{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:2px}}
 #tl-bar b{{font-weight:600}}
-#tl-bar label{{color:var(--text2)}}
-#tl-bar select{{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--axis);border-radius:4px;padding:1px 4px}}
 #tl-readout{{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--text2);min-height:1.2em}}
 #tl-wrap{{position:relative;height:130px;touch-action:none;cursor:crosshair}}
 #tl-canvas{{width:100%;height:100%;display:block}}
@@ -57,14 +54,7 @@ border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}}
 <body><div id="map"></div><div id="info">{info}</div>
 <div id="timeline">
   <div id="tl-bar">
-    <b>Speed over ground <span id="tl-unit" style="font-weight:400;color:var(--text2)"></span></b>
-    <label>Units <select id="tl-units">
-      <option value="kn">knots</option><option value="mph">mph</option><option value="kmh">km/h</option>
-    </select></label>
-    <label>Smoothing <select id="tl-smooth">
-      <option value="1">off</option><option value="5" selected>5 s</option>
-      <option value="15">15 s</option><option value="30">30 s</option>
-    </select></label>
+    <b>Speed over ground <span id="tl-unit" style="font-weight:400;color:var(--text2)">(kn)</span></b>
     <span id="tl-readout"></span>
   </div>
   <div id="tl-wrap"><canvas id="tl-canvas" aria-label="Speed over ground over time"></canvas></div>
@@ -126,22 +116,16 @@ const boatIcon = L.divIcon({{
 const boat = L.marker(pts[0].slice(0,2), {{icon: boatIcon, interactive: false, zIndexOffset: 1000}});
 
 // ---- Speed timeline ----
-const UNITS = {{kn: [1, 'kn'], mph: [1.150779, 'mph'], kmh: [1.852, 'km/h']}};
+// 5 s smoothing irons out GPS jitter but keeps the few-second speed dip
+// through a dinghy tack or gybe visible; longer windows blur it away.
+const SMOOTH_S = 5;
 const GAP_S = 10;  // break the line where the watch lost GPS for longer than this
-const unitsEl = document.getElementById('tl-units');
-const smoothEl = document.getElementById('tl-smooth');
 const readout = document.getElementById('tl-readout');
 const wrap = document.getElementById('tl-wrap');
 const canvas = document.getElementById('tl-canvas');
 const ctx = canvas.getContext('2d');
 const totalS = pts[pts.length-1][3] || 1;
 let speeds = [], hover = null;
-
-try {{
-  const saved = JSON.parse(localStorage.getItem('sogTimeline') || '{{}}');
-  if (saved.units in UNITS) unitsEl.value = saved.units;
-  if ([...smoothEl.options].some(o => o.value === saved.smooth)) smoothEl.value = saved.smooth;
-}} catch (e) {{}}
 
 // Average over a window of N seconds centred on each point (time-based, so
 // missing seconds don't skew it).
@@ -182,9 +166,7 @@ function draw() {{
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const [factor, label] = UNITS[unitsEl.value];
-  document.getElementById('tl-unit').textContent = `(${{label}})`;
-  const vals = speeds.map(v => v * factor);
+  const vals = speeds;
   const step = niceStep(Math.max(...vals, 0.5));
   const yMax = Math.ceil(Math.max(...vals, 0.5) / step) * step;
   const pw = w - PAD.l - PAD.r, ph = h - PAD.t - PAD.b;
@@ -223,10 +205,10 @@ function draw() {{
     ctx.beginPath(); ctx.moveTo(Math.round(px) + .5, PAD.t); ctx.lineTo(Math.round(px) + .5, PAD.t + ph); ctx.stroke();
     ctx.fillStyle = css('--line'); ctx.strokeStyle = css('--surface'); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-    readout.innerHTML = `<b style="color:var(--text)">${{vals[hover].toFixed(1)}} ${{label}}</b> · ${{fmtElapsed(pts[hover][3])}} into the sail · ${{fmtClock(pts[hover][3])}}`;
+    readout.innerHTML = `<b style="color:var(--text)">${{vals[hover].toFixed(1)}} kn</b> · ${{fmtElapsed(pts[hover][3])}} into the sail · ${{fmtClock(pts[hover][3])}}`;
   }} else {{
     const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-    readout.textContent = `avg ${{avg.toFixed(1)}} · max ${{Math.max(...vals).toFixed(1)}} ${{label}} · hover to explore`;
+    readout.textContent = `avg ${{avg.toFixed(1)}} · max ${{Math.max(...vals).toFixed(1)}} kn · hover to explore`;
   }}
 }}
 
@@ -251,16 +233,10 @@ wrap.addEventListener('pointermove', e => setHover(nearest(e.clientX)));
 wrap.addEventListener('pointerdown', e => setHover(nearest(e.clientX)));
 wrap.addEventListener('pointerleave', e => {{ if (e.pointerType === 'mouse') setHover(null); }});
 
-function update() {{
-  speeds = smooth(+smoothEl.value);
-  drawTrack(smooth(Math.max(10, +smoothEl.value)));
-  try {{ localStorage.setItem('sogTimeline', JSON.stringify({{units: unitsEl.value, smooth: smoothEl.value}})); }} catch (e) {{}}
-  draw();
-}}
-unitsEl.addEventListener('change', update);
-smoothEl.addEventListener('change', update);
+speeds = smooth(SMOOTH_S);
+drawTrack(smooth(10));
 new ResizeObserver(() => {{ draw(); map.invalidateSize(); }}).observe(wrap);
-update();
+draw();
 </script></body></html>"""
 
 
