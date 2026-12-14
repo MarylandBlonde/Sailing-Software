@@ -2,7 +2,7 @@
 
 A free, self-hosted alternative to ChartedSails for logging college club sailing. I'm not paying $40 a month just to see my tracks.
 
-I built this solely with Claude. I myself have no coding or software development skills. I did design the UI via sketch that was then implemented by Claude. Other than these 3 sentences this README is claude-written.
+I built this solely with Claude. I myself have no coding or software development skills. I did design the UI via sketch that was then implemented by Claude. Other than these 4 sentences this README is claude-written. Follow me on Twitter! https://x.com/Maryland_Blonde 
 
 Record a session on a Garmin Instinct 2, and it shows up in the app by itself a couple of hours later: the course on a map coloured by speed, a speed timeline, every tack and gybe, and the wind and weather from that day.
 
