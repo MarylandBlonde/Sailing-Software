@@ -634,6 +634,7 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
           <div><span title="Wind" aria-label="Wind">${ICON.wind}</span><b class="sx-wind">…</b></div>
           <div><span title="Air temperature" aria-label="Air temperature">${ICON.temp}</span><b class="sx-temp">…</b></div>
         </div>
+        ${resultsLink(s)}
         ${ctx.remove ? `<button class="sess-more" aria-label="More for this session" aria-haspopup="menu">${ICON.dots}</button>` : ""}
         ${pending ? `<div class="pend-btns"><button class="pend-btn" data-kind="practice">Practice</button><button class="pend-btn pend-regatta" data-kind="regatta">Regatta</button></div>` : ""}
       </div>
@@ -642,13 +643,20 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
   for (const card of box.querySelectorAll(".sess-card")) {
     const s = sails.find((x) => String(x.garmin_id) === card.dataset.id);
     if (s.unrecorded) { wireUnrecorded(card, s); continue; }
-    card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .pend-btns")) ctx.open(s); });
+    card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .pend-btns, .unrec-link")) ctx.open(s); });
     for (const b of card.querySelectorAll(".pend-btn")) b.addEventListener("click", (e) => { e.stopPropagation(); ctx.tag.setKind(s, b.dataset.kind); });
     card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
     card.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === card) ctx.open(s); });
     fillWeather(s, card);
     queueCardMap(s, card.querySelector(".sess-map"));
   }
+}
+
+// "Results on TechScore" on every regatta card whose regatta has a link.
+// (The card itself opens the session; only this line opens TechScore.)
+function resultsLink(s) {
+  const url = s.kind === "regatta" ? regattaOf(s.regatta_id)?.techscore_url : null;
+  return url ? `<a class="sess-line unrec-link" href="${esc(url)}" target="_blank" rel="noopener">Results on TechScore ›</a>` : "";
 }
 
 // A regatta sailed without the watch: no map, just its name, days and place.
@@ -667,7 +675,7 @@ function unrecordedCardHTML(s) {
         <div class="sess-tag"><span class="kind-tag kind-regatta">Regatta · ${esc(s.name)}</span></div>
         <div class="sess-line sess-place">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
         ${unrecordedWeather(r)}
-        ${r?.techscore_url ? `<div class="sess-line unrec-link">Results on TechScore ›</div>` : ""}
+        ${resultsLink(s)}
         ${ctx.tag ? `<button class="sess-more" aria-label="More for this regatta" aria-haspopup="menu">${ICON.dots}</button>` : ""}
       </div>
     </article>`;
@@ -691,7 +699,7 @@ function wireUnrecorded(card, s) {
   const url = regattaOf(s.regatta_id)?.techscore_url;
   const go = () => { if (url) window.open(url, "_blank", "noopener"); };
   if (!url) card.classList.add("no-link");
-  card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more")) go(); });
+  card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .unrec-link")) go(); });
   card.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === card) go(); });
   card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
 }
