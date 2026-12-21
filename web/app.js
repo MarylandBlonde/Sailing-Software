@@ -103,15 +103,14 @@ function idToEmail(id) {
 async function signIn(event) {
   event.preventDefault();
   const form = new FormData(event.target);
-  const card = $("signin-form"), submit = $("signin-submit");
+  const submit = $("signin-submit");
   $("signin-error").textContent = "";
   if (!form.get("id").trim() || !form.get("password")) {
     $("signin-error").textContent = "Enter your ID and password.";
     return;
   }
   submit.disabled = true;
-  submit.classList.add("busy");
-  submit.firstElementChild.textContent = "Signing in…";
+  submit.textContent = "Signing in…";
   // One ID, two passwords: the view password signs in to <id>@..., the edit
   // password to the ID's twin account <id>.admin@..., which may remove and
   // cut sessions (see supabase/sail_edits.sql). Try the view one first.
@@ -122,14 +121,10 @@ async function signIn(event) {
     ({ error } = await supabase.auth.signInWithPassword({ email: email.replace("@", ".admin@"), password }));
   }
   submit.disabled = false;
-  submit.classList.remove("busy");
-  submit.firstElementChild.textContent = "Sign in";
+  submit.textContent = "Sign in";
   if (error) {
     $("signin-error").textContent =
       error.message === "Invalid login credentials" ? "Wrong ID or password." : error.message;
-    card.classList.remove("shake");
-    void card.offsetWidth;
-    card.classList.add("shake");
   } else route();
 }
 

@@ -25,12 +25,6 @@
 
   <main>
     <section id="signin-view" hidden>
-      <div class="signin-sea" aria-hidden="true">
-        <svg class="signin-waves" viewBox="0 0 1440 200" preserveAspectRatio="none">
-          <path class="wave wave-back" d="M0 90 C240 40 480 140 720 90 S1200 40 1440 90 V200 H0Z"/>
-          <path class="wave wave-front" d="M0 130 C240 90 480 170 720 130 S1200 90 1440 130 V200 H0Z"/>
-        </svg>
-      </div>
       <form id="signin-form" class="signin-card" novalidate>
         <div class="signin-brand">
           <svg class="signin-logo" viewBox="0 0 512 512" aria-hidden="true">
@@ -40,7 +34,6 @@
             <path d="M120 372 H392 L360 412 H152 Z" fill="#f2a541"/>
           </svg>
           <h2>Sails</h2>
-          <p>Your sailing sessions, mapped.</p>
         </div>
         <label class="field">
           <span>ID</span>
@@ -57,9 +50,8 @@
             <button type="button" id="signin-reveal" class="reveal-btn" aria-label="Show password" aria-pressed="false">Show</button>
           </span>
         </label>
-        <button type="submit" id="signin-submit" class="signin-submit"><span>Sign in</span></button>
+        <button type="submit" id="signin-submit" class="signin-submit">Sign in</button>
         <p id="signin-error" class="error" role="alert"></p>
-        <p class="signin-foot">Ask the owner for an ID to view sessions.</p>
       </form>
     </section>
 
