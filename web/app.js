@@ -3,8 +3,8 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
-import { pickRegatta, editRegatta } from "./regattas.js";
-import { isEditor, initEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
+import { pickRegatta, editRegatta, unrecordedBox } from "./regattas.js";
+import { isEditor, initEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
 
 // Phones and desktops both get the v2 dashboard (style.css lays it out
 // one column on a phone).
@@ -149,7 +149,7 @@ async function loadSails() {
   if (error) throw error;
   sailsRaw = data;
   await initEdits(supabase);
-  sailsCache = applyEdits(sailsRaw);
+  sailsCache = withUnrecorded(applyEdits(sailsRaw));
   return sailsCache;
 }
 
@@ -370,7 +370,7 @@ function initSheet() {
 }
 
 // After a removal or cut: rebuild the list of sails from the saved edits.
-function refreshSails() { sailsCache = applyEdits(sailsRaw); }
+function refreshSails() { sailsCache = withUnrecorded(applyEdits(sailsRaw)); }
 
 async function removeSail(s) {
   const ok = await confirmBox({
@@ -434,15 +434,37 @@ async function allPractice(list) {
   });
 }
 
+// A regatta sailed without the watch: add one, change it, or delete it.
+async function addUnrecorded() {
+  const r = await unrecordedBox();
+  if (!r) return;
+  refreshSails();
+  await showDashboard();
+  toast(`${r.name} added`);
+}
+
+async function deleteUnrecorded(s) {
+  const ok = await confirmBox({
+    title: "Delete this regatta?",
+    text: `${s.name} will disappear from your calendar, map and sessions.`,
+    ok: "Delete",
+  });
+  if (!ok) return;
+  try { await deleteRegatta(s.regatta_id); } catch (e) { return toast(`Couldn't delete it: ${e.message}`); }
+  refreshSails();
+  await showDashboard();
+  toast("Regatta deleted");
+}
+
 async function changeRegatta(s) {
-  if (await editRegatta(s.regatta_id)) {
+  if (s.unrecorded ? await unrecordedBox(s.regatta_id) : await editRegatta(s.regatta_id)) {
     refreshSails();
     await showDashboard();
     toast("Regatta saved");
   }
 }
 
-const tagger = { setKind, allPractice, editRegatta: changeRegatta };
+const tagger = { setKind, allPractice, editRegatta: changeRegatta, addUnrecorded, deleteUnrecorded };
 
 const fmtCut = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);
 

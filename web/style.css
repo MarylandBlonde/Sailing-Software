@@ -411,6 +411,20 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pend-btn.pend-regatta:hover, .pend-btn.pend-regatta:focus-visible { background: #e3f1e8; }
 .sess-card.pending .sess-more { bottom: auto; top: 10px; }
 
+/* Regattas sailed without the watch */
+.sessions-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 32px 0 14px; }
+.sessions-head .sessions-title { margin: 0; flex: 1; }
+.add-regatta { color: #1e6b3c; }
+.unrec-map { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #1e6b3c; background: repeating-linear-gradient(135deg, #eef5f0 0 12px, #e5efe8 12px 24px); }
+.unrec-map b { font-size: 14px; font-weight: 600; color: #3d6b4f; }
+.unrec-link { display: flex; width: fit-content; color: #1e6b3c; font-weight: 600; }
+.sess-card.no-link, .sess-card.no-link .sess-map, .sess-card.no-link .sess-map * { cursor: default !important; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.place-row { display: flex; gap: 8px; }
+.place-row input { flex: 1; min-width: 0; }
+.place-found { color: #3d6b4f; font-size: 12px; overflow-wrap: anywhere; }
+.place-found:empty { display: none; }
+
 /* Regatta boxes (regattas.js) */
 .btn-primary { font: 600 14px system-ui, sans-serif; padding: 9px 18px; border-radius: 8px; border: 0; cursor: pointer; background: #1e6b3c; color: #fff; }
 .btn-primary:hover { background: #144d2a; }
@@ -471,6 +485,8 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .sess-card.pending .sess-more { top: 6px; }
   .pending-box { margin-bottom: 14px; padding: 14px 12px 12px; }
   .pending-head .sessions-title { font-size: 18px; }
+  .sessions-head { margin: 22px 2px 10px; }
+  .unrec-map { height: 150px; }
   .sess-tag { margin: -4px 0 10px; }
 }
 .sess-map.drawing > * { opacity: 0; }

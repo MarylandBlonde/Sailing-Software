@@ -8,6 +8,10 @@
 -- session of that regatta points to it, so a two-day regatta keeps all its
 -- sessions together. Its days come from the sessions in it.
 --
+-- A regatta you sailed without recording it on the watch has its own days
+-- (start_date / end_date) and place (lat, lon, place). It still shows on the
+-- calendar, the map and as a card, with no track.
+--
 -- Like sail_edits: every signed-in account can read, only "edit" logins
 -- (.admin@mdsails.pages.dev) can change. The sync never writes either table.
 
@@ -18,13 +22,20 @@ create table if not exists public.regattas (
   created_at     timestamptz not null default now()
 );
 
+-- Only for a regatta with no watch track:
+alter table public.regattas add column if not exists start_date date;
+alter table public.regattas add column if not exists end_date   date;
+alter table public.regattas add column if not exists place      text;
+alter table public.regattas add column if not exists lat        double precision;
+alter table public.regattas add column if not exists lon        double precision;
+
 alter table public.sail_edits
   add column if not exists kind text check (kind in ('practice', 'regatta'));
 alter table public.sail_edits
   add column if not exists regatta_id uuid references public.regattas (id) on delete set null;
 
 alter table public.regattas enable row level security;
-grant select, insert, update on table public.regattas to authenticated;
+grant select, insert, update, delete on table public.regattas to authenticated;
 grant all on table public.regattas to service_role;
 
 drop policy if exists "signed-in users read regattas" on public.regattas;
@@ -45,3 +56,9 @@ create policy "edit logins change regattas"
   to authenticated
   using (coalesce(auth.jwt() ->> 'email', '') like '%.admin@mdsails.pages.dev')
   with check (coalesce(auth.jwt() ->> 'email', '') like '%.admin@mdsails.pages.dev');
+
+drop policy if exists "edit logins delete regattas" on public.regattas;
+create policy "edit logins delete regattas"
+  on public.regattas for delete
+  to authenticated
+  using (coalesce(auth.jwt() ->> 'email', '') like '%.admin@mdsails.pages.dev');
