@@ -1,2 +1,6 @@
 /sw.js
   Cache-Control: no-cache
+
+# Library files carry their version in the name, so a saved copy never goes stale.
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,4 +1,5 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+// supabase-js, pinned and bundled into one file (see vendor/README.md)
+import { createClient } from "./vendor/supabase-js-2.120.1.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
@@ -236,7 +237,7 @@ async function savedSails() {
 // Always check for a newer copy of the track (the sync can add wind, weather
 // and tacks to a sail after it was first saved). "no-cache" still lets the
 // browser reuse its copy when the file hasn't changed.
-async function loadTrack(sail) {
+async function downloadTrack(sail) {
   const { data } = await supabase.auth.getSession();
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/authenticated/tracks/${sail.track_path}`, {
     headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${data.session?.access_token}` },
@@ -245,6 +246,38 @@ async function loadTrack(sail) {
   if (!res.ok) throw new Error(`track download failed (${res.status})`);
   return res.json();
 }
+
+// Tracks fetched in the last few minutes are reused, so opening a session the
+// dashboard already downloaded (or that you just looked at) doesn't wait for
+// the network again. Older than TRACK_FRESH_MS, it is checked again as above.
+const TRACK_FRESH_MS = 10 * 60 * 1000;
+const TRACKS_KEPT = 30;
+const recentTracks = new Map(); // track_path -> { at, promise }, oldest first
+function loadTrack(sail) {
+  const key = sail.track_path;
+  const hit = recentTracks.get(key);
+  if (hit && Date.now() - hit.at < TRACK_FRESH_MS) {
+    recentTracks.delete(key);
+    recentTracks.set(key, hit); // now the most recent
+    return hit.promise;
+  }
+  const promise = downloadTrack(sail);
+  const entry = { at: Date.now(), promise };
+  recentTracks.delete(key);
+  recentTracks.set(key, entry);
+  promise.catch(() => { if (recentTracks.get(key) === entry) recentTracks.delete(key); });
+  while (recentTracks.size > TRACKS_KEPT) recentTracks.delete(recentTracks.keys().next().value);
+  return promise;
+}
+
+// Start downloading a session's track the moment a finger or mouse button
+// goes down on its card, before the click opens it.
+document.addEventListener("pointerdown", (e) => {
+  const card = e.target.closest?.(".sess-card[data-id]");
+  if (!card || e.target.closest(".sess-more, .pend-btns, .unrec-link") || !sailsCache) return;
+  const sail = sailsCache.find((s) => String(s.garmin_id) === card.dataset.id);
+  if (sail?.track_path && !sail.unrecorded) loadTrack(sail).catch(() => { /* the click shows the error */ });
+}, { passive: true });
 
 // Settings page (choices are saved on this phone by basemap.js).
 
@@ -636,6 +669,7 @@ $("signout").onclick = async () => {
   await supabase.auth.signOut();
   forgetDashCopy();
   copyEmail = "";
+  recentTracks.clear();
   sailsCache = null;
   sailsRaw = null;
   dashBuiltFor = null;

@@ -92,6 +92,9 @@ def test_sync_end_to_end_with_fakes(monkeypatch):
 
     monkeypatch.setattr(sync_mod, "SupabaseStore", FakeStore)
     monkeypatch.setattr(garminconnect, "Garmin", FakeGarmin)
+    from sailing import preview as preview_mod
+
+    monkeypatch.setattr(preview_mod, "place_name", lambda *a, **k: "Bembe Beach")
     for k in ("GARMIN_EMAIL", "GARMIN_PASSWORD", "SUPABASE_URL", "SUPABASE_SECRET_KEY"):
         monkeypatch.setenv(k, "x")
 
@@ -99,6 +102,7 @@ def test_sync_end_to_end_with_fakes(monkeypatch):
 
     assert sync_mod.sync(date(2026, 1, 1)) == 1
     assert [r["garmin_id"] for r in rows] == [2]
+    assert rows[0]["preview"]["place"] == "Bembe Beach" and rows[0]["preview"]["line"]
     assert ("fit-files", "2.fit") in uploads and ("tracks", "2.json") in uploads
     assert ("private", "garmin_tokens.json") in uploads
 

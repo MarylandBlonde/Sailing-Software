@@ -62,7 +62,7 @@ Everything runs on free tiers.
 
 ## Setting it up
 
-1. **Supabase.** Make a free project, then run each file in `supabase/` once in its SQL Editor: `schema.sql`, `app_access.sql` and `sail_edits.sql`. Turn off sign-ups and add the app's logins under Authentication > Users. The comments at the top of `sail_edits.sql` explain the view and edit logins.
+1. **Supabase.** Make a free project, then run each file in `supabase/` once in its SQL Editor: `schema.sql`, `app_access.sql`, `sail_edits.sql`, `session_types.sql` and `session_previews.sql`. Turn off sign-ups and add the app's logins under Authentication > Users. The comments at the top of `sail_edits.sql` explain the view and edit logins.
 2. **GitHub secrets.** Add `GARMIN_EMAIL`, `GARMIN_PASSWORD` and `SUPABASE_SECRET_KEY` under Settings > Secrets and variables > Actions. Never put them in the code.
 3. **Web app.** Put your Supabase project URL and its publishable (public) key in `web/config.js`. On Cloudflare Pages, connect this repo with output directory `web`, no build command, and build watch path `web/*`.
 
