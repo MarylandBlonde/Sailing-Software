@@ -166,6 +166,7 @@ export function unrecordedBox(id = null) {
       <label class="field"><span>First day</span><input name="d1" type="date" required></label>
       <label class="field"><span>Last day <small>(if 2+ days)</small></span><input name="d2" type="date"></label>
     </div>
+    <label class="field"><span>About what time? <small>(optional: gets the wind and weather for then)</small></span><input name="t" type="time"></label>
     <label class="field"><span>Place</span>
       <span class="place-row"><input name="place" maxlength="160" autocomplete="off" placeholder="e.g. Boathouse Row, Philadelphia"><button type="button" class="btn-plain" data-a="find">Find</button></span>
       <small class="place-found"></small>
@@ -183,6 +184,10 @@ export function unrecordedBox(id = null) {
       f.d1.value = r.start_date || "";
       f.d2.value = r.end_date && r.end_date !== r.start_date ? r.end_date : "";
       f.place.value = r.place || "";
+      if (r.sailed_at) {
+        const at = new Date(r.sailed_at);
+        f.t.value = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+      }
       f.rlink.value = r.techscore_url || "";
       if (spot) found.textContent = "Pin set on the map.";
     }
@@ -212,10 +217,13 @@ export function unrecordedBox(id = null) {
       const link = f.rlink.value.trim();
       if (link && !cleanLink(link)) { err.textContent = "That TechScore link doesn't look like a web address."; return; }
       if (!(await lookup())) return;
+      if (f.t.value && !spot) { err.textContent = "Add the place too, so the wind can be looked up there."; return f.place.focus(); }
+      // The time on the first day, in this device's time zone.
+      const sailed_at = f.t.value ? new Date(`${d1}T${f.t.value}`).toISOString() : null;
       try {
         const saved = await saveRegatta({
           ...(r ? { id: r.id } : {}), name, techscore_url: cleanLink(link), start_date: d1, end_date: d2,
-          place: spot ? f.place.value.trim() : null, lat: spot?.lat ?? null, lon: spot?.lon ?? null,
+          place: spot ? f.place.value.trim() : null, lat: spot?.lat ?? null, lon: spot?.lon ?? null, sailed_at,
         });
         done(saved);
       } catch (ex) { err.textContent = `Couldn't save the regatta: ${ex.message}`; }

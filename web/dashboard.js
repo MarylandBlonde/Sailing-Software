@@ -657,10 +657,25 @@ function unrecordedCardHTML(s) {
         <div class="sess-sub">${esc(placeOf(s))} · ${esc(when)}</div>
         <div class="sess-tag"><span class="kind-tag kind-regatta">Regatta · ${esc(s.name)}</span></div>
         <div class="sess-line sess-place">${ICON.pin}<span>${esc(placeOf(s))}</span></div>
+        ${unrecordedWeather(r)}
         ${r?.techscore_url ? `<div class="sess-line unrec-link">Results on TechScore ›</div>` : ""}
         ${ctx.tag ? `<button class="sess-more" aria-label="More for this regatta" aria-haspopup="menu">${ICON.dots}</button>` : ""}
       </div>
     </article>`;
+}
+
+// Wind and air for the time you gave, filled in by the sync job.
+function unrecordedWeather(r) {
+  if (!r?.sailed_at) return "";
+  const at = new Date(r.sailed_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const w = r.weather?.wind, air = r.weather?.air?.f;
+  if (!r.weather || (r.weather_for && new Date(r.weather_for).getTime() !== new Date(r.sailed_at).getTime())) {
+    return `<div class="sess-line unrec-wx">${ICON.wind}<span>Wind for ${at} comes with the next sync</span></div>`;
+  }
+  const bits = [];
+  if (w?.avg_kn != null) bits.push(`${Math.round(w.avg_kn)} kts${w.from_text ? ` ${w.from_text}` : ""}${w.gust_kn != null ? `, gusts ${Math.round(w.gust_kn)}` : ""}`);
+  if (air != null) bits.push(`${Math.round(air)}°F`);
+  return `<div class="sess-line unrec-wx">${ICON.wind}<span>${bits.length ? `${esc(bits.join(" · "))} around ${at}` : `No weather found for ${at}`}</span></div>`;
 }
 
 function wireUnrecorded(card, s) {

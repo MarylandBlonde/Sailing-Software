@@ -89,6 +89,25 @@ class SupabaseStore:
             )
         )
 
+    # Table: regattas (regattas sailed without the watch get weather from the sync)
+
+    def list_regattas(self) -> list[dict]:
+        resp = self.session.get(f"{self.url}/rest/v1/regattas", params={"select": "*"}, timeout=self.timeout)
+        if resp.status_code in (400, 404):
+            return []  # table or columns not set up yet
+        return self._check(resp).json()
+
+    def update_regatta(self, regatta_id: str, fields: dict) -> None:
+        self._check(
+            self.session.patch(
+                f"{self.url}/rest/v1/regattas",
+                params={"id": f"eq.{regatta_id}"},
+                data=json.dumps(fields, default=str),
+                headers={"Content-Type": "application/json", "Prefer": "return=minimal"},
+                timeout=self.timeout,
+            )
+        )
+
     # Storage
 
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None:

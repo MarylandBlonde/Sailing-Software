@@ -28,6 +28,11 @@ alter table public.regattas add column if not exists end_date   date;
 alter table public.regattas add column if not exists place      text;
 alter table public.regattas add column if not exists lat        double precision;
 alter table public.regattas add column if not exists lon        double precision;
+-- About when you sailed (one time is enough). The sync job then fills in the
+-- wind and weather for that hour at that place, like it does for sessions.
+alter table public.regattas add column if not exists sailed_at   timestamptz;
+alter table public.regattas add column if not exists weather     jsonb;
+alter table public.regattas add column if not exists weather_for timestamptz; -- the sailed_at the weather is for
 
 alter table public.sail_edits
   add column if not exists kind text check (kind in ('practice', 'regatta'));

@@ -152,3 +152,31 @@ def test_weather_extras_labels_tacks_with_measured_wind():
     assert doc["weather"]["wind"]["station"]["name"] == "Annapolis"
     points = points_from_track(doc)
     assert len(points) == len(sail.points) and points[0].time == sail.points[0].time
+
+
+def test_regatta_weather_for_a_regatta_without_track():
+    from sailing.sync import regatta_weather
+
+    class Store:
+        def __init__(self, rows):
+            self.rows, self.updates = rows, []
+
+        def list_regattas(self):
+            return self.rows
+
+        def update_regatta(self, rid, fields):
+            self.updates.append((rid, fields))
+
+    at = "2026-10-23T21:50:00+00:00"
+    store = Store([
+        {"id": "a", "name": "No time", "lat": 38.97, "lon": -76.48, "sailed_at": None},
+        {"id": "b", "name": "Done", "lat": 38.97, "lon": -76.48, "sailed_at": at, "weather": {"x": 1}, "weather_for": at},
+        {"id": "c", "name": "New", "lat": 38.97, "lon": -76.48, "sailed_at": at},
+        {"id": "d", "name": "Time changed", "lat": 38.97, "lon": -76.48, "sailed_at": at,
+         "weather": {"x": 1}, "weather_for": "2026-10-23T15:00:00+00:00"},
+    ])
+    assert regatta_weather(store, fake_noaa(ALL_ANNAPOLIS)) == 2
+    assert [u[0] for u in store.updates] == ["c", "d"]
+    fields = store.updates[0][1]
+    assert fields["weather"]["wind"]["source"] == "station"
+    assert fields["weather_for"] == at
