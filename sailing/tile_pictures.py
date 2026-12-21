@@ -31,7 +31,16 @@ from .supabase_store import SupabaseStore
 
 log = logging.getLogger("sync")
 
-WEB = Path(__file__).resolve().parent.parent / "web"
+def _web_dir() -> Path:
+    """The app's web/ folder in this checkout (the package may be installed
+    elsewhere, so look in the working folder first)."""
+    for d in (Path.cwd() / "web", Path(__file__).resolve().parent.parent / "web"):
+        if (d / "cardview.js").exists():
+            return d
+    raise SystemExit("Can't find web/cardview.js: run this from the repository folder")
+
+
+WEB = _web_dir()
 MAX_PER_RUN = 200
 
 
