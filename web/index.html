@@ -41,11 +41,23 @@
           <h2 id="dash-title">Performance Log</h2>
           <div class="chips">
             <label class="chip chip-select"><small>Season</small><select id="season-select" aria-label="Season"></select></label>
+            <label class="chip chip-select"><small>Type</small><select id="type-select" aria-label="Type">
+              <option value="all">All</option><option value="practice">Practice</option><option value="regatta">Regattas</option>
+            </select></label>
             <div class="chip"><small>Boat</small><span>UMBC FJ</span></div>
           </div>
         </div>
         <p id="dash-empty" class="muted" hidden>No sails yet. They appear here after the next sync.</p>
         <div id="dash-body">
+          <!-- New sessions wait here until marked practice or regatta (edit login only) -->
+          <section id="pending" class="pending-box" hidden>
+            <div class="pending-head">
+              <h3 class="sessions-title">Pending<span id="pending-count" class="pending-count"></span></h3>
+              <button id="pending-all" class="btn-plain" hidden>Mark all as practice</button>
+            </div>
+            <p class="pending-note">Is each new session a practice or a regatta?</p>
+            <div id="pending-cards" class="sessions"></div>
+          </section>
           <div class="dash-grid">
             <div id="stats-card" class="card stats-card"></div>
             <div class="card cal-card">
@@ -55,6 +67,7 @@
             <div class="card map-card"><div id="overview-map"></div></div>
           </div>
           <h3 class="sessions-title">Recent Sessions</h3>
+          <p id="sessions-none" class="muted sessions-none" hidden></p>
           <div id="sessions" class="sessions"></div>
           <p class="map-credit">Maps &copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</p>
           <p class="app-version dash-version">Sails v3</p>
