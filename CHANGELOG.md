@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Smaller track files.** Tracks are now saved packed, about 10 times smaller, with exactly the same points, so sessions open faster on cell signal. New sessions are saved this way; press the sync's recalc button once to repack the older ones (they keep working either way).
 - **Faster app start.** The installed app opens from the phone's own saved copy and checks for updates in the background, so a new version shows up on the next open. The map and database libraries are now served by MD Sails itself, pinned to exact versions, and kept on the phone. Sessions open faster: the track starts downloading the moment you touch a card, and a track the app already has is reused.
 - **Regattas without a watch track.** "Add Non-Tracked Session" on the dashboard adds a regatta by name, days, place (found by name) and optional TechScore link. It shows as dark green days on the calendar, a dark green pin on the map, and a "No track recorded" card. Give it about one time and the sync fills in the wind and weather for that hour at that place. It counts toward days sailing, not hours. Needs `supabase/session_types.sql` run again.
 - **Practice or regatta.** New sessions wait in a **Pending** box at the top of the dashboard until you mark each one Practice or Regatta (edit login only). A **Type** picker (All / Practice / Regattas) filters the stats, calendar, map and sessions. Regatta days and map pins are dark green.

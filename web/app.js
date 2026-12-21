@@ -169,7 +169,31 @@ async function downloadTrack(sail) {
     cache: "no-cache",
   });
   if (!res.ok) throw new Error(`track download failed (${res.status})`);
-  return res.json();
+  return unpackTrack(await res.arrayBuffer());
+}
+
+// Tracks are saved packed (sailing/trackfile.py, keep the two in step): the
+// JSON is gzipped, and the points are columns of differences from the value
+// before, in whole units. This turns them back into rows of
+// [seconds, lat, lon, knots, heading]. Older tracks are plain JSON rows.
+const TRACK_COLUMNS = [["t", 1], ["lat", 1e6], ["lon", 1e6], ["kn", 100], ["hdg", 1]];
+async function unpackTrack(buf) {
+  let bytes = new Uint8Array(buf);
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  const doc = JSON.parse(new TextDecoder().decode(bytes));
+  if (!doc.cols) return doc;
+  const cols = TRACK_COLUMNS.map(([name, scale]) => {
+    let last = 0;
+    return doc.cols[name].map((d) => (d == null ? null : scale === 1 ? (last += d) : (last += d) / scale));
+  });
+  doc.fields = TRACK_COLUMNS.map(([name]) => name);
+  doc.points = cols[0].map((_, i) => cols.map((c) => c[i]));
+  delete doc.cols;
+  delete doc.v;
+  return doc;
 }
 
 // Tracks fetched in the last few minutes are reused, so opening a session the

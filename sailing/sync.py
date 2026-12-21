@@ -27,6 +27,7 @@ from .maneuvers import detect_maneuvers
 from .preview import session_preview
 from .speed import max_sustained_kn
 from .supabase_store import SupabaseStore
+from .trackfile import CONTENT_TYPE as TRACK_TYPE, pack_track, track_path, unpack_track
 
 log = logging.getLogger("sync")
 
@@ -52,7 +53,12 @@ def fit_from_zip(data: bytes) -> bytes:
 
 
 def track_json(sail: Sail, extras: dict | None = None) -> bytes:
-    """Compact track for the app: one row per second.
+    """track_doc as plain JSON (the format before trackfile.py)."""
+    return json.dumps(track_doc(sail, extras), separators=(",", ":")).encode()
+
+
+def track_doc(sail: Sail, extras: dict | None = None) -> dict:
+    """Track for the app: one row per second (saved packed, see trackfile.py).
 
     Each row is [seconds since start, lat, lon, speed in knots, heading in degrees].
     "pauses" lists when the watch was paused, [[from, to], ...] in the same
@@ -78,7 +84,16 @@ def track_json(sail: Sail, extras: dict | None = None) -> bytes:
         "pauses": [[sec(a), sec(b)] for a, b in sail.pauses],
     }
     doc.update(extras or {})
-    return json.dumps(doc, separators=(",", ":")).encode()
+    return doc
+
+
+def save_track(store: SupabaseStore, garmin_id: int, doc: dict, old_path: str | None = None) -> None:
+    """Upload the packed track, and point the session at it if it was saved
+    under another name before (the old .json files are left in place)."""
+    path = track_path(garmin_id)
+    store.upload("tracks", path, pack_track(doc), TRACK_TYPE)
+    if old_path and old_path != path:
+        store.update_sail(garmin_id, {"track_path": path})
 
 
 def points_from_track(doc: dict) -> list[TrackPoint]:
@@ -145,7 +160,7 @@ def sail_row(garmin_id: int, activity: dict, sail: Sail) -> dict:
         "north": north,
         "east": east,
         "fit_path": f"{garmin_id}.fit",
-        "track_path": f"{garmin_id}.json",
+        "track_path": track_path(garmin_id),
     }
 
 
@@ -224,11 +239,11 @@ def sync(since: date) -> int:
                 log.warning("Sail %s has no GPS points, skipping", garmin_id)
                 continue
             store.upload("fit-files", f"{garmin_id}.fit", fit, "application/octet-stream")
-            data = track_json(sail, weather_extras(sail.points))
-            store.upload("tracks", f"{garmin_id}.json", data, "application/json")
+            doc = track_doc(sail, weather_extras(sail.points))
+            save_track(store, garmin_id, doc)
             row = sail_row(garmin_id, activity, sail)
             try:
-                row["preview"] = session_preview(json.loads(data))
+                row["preview"] = session_preview(doc)
             except Exception:
                 log.exception("Couldn't make the preview for %s; the dashboard will use the full track", garmin_id)
             store.upsert_sail(row)
@@ -314,7 +329,7 @@ def refresh_weather(redo_all: bool = False) -> int:
         raw = path and store.download("tracks", path)
         if not raw:
             continue
-        doc = json.loads(raw)
+        doc = unpack_track(raw)
         fix_max_speed(store, row, doc)
         if doc.get("weather") and not redo_all:
             if store.preview_column and int(row["garmin_id"]) not in previews:
@@ -324,7 +339,7 @@ def refresh_weather(redo_all: bool = False) -> int:
         if not points:
             continue
         doc.update(weather_extras(points))
-        store.upload("tracks", path, json.dumps(doc, separators=(",", ":")).encode(), "application/json")
+        save_track(store, int(row["garmin_id"]), doc, path)
         save_preview(store, int(row["garmin_id"]), doc, previews.get(int(row["garmin_id"])))
         wind = (doc["weather"] or {}).get("wind") or {}
         log.info(
@@ -398,12 +413,12 @@ def recalc(store: SupabaseStore | None = None) -> int:
             if not sail.points:
                 continue
             old_raw = store.download("tracks", row["track_path"])
-            old = json.loads(old_raw) if old_raw else {}
+            old = unpack_track(old_raw) if old_raw else {}
             extras = {k: old[k] for k in ("weather", "wind_from", "wind_from_source") if k in old}
             old_wind = (old.get("weather") or {}).get("wind") or {}
             extras["maneuvers"] = maneuver_rows(sail.points, old.get("wind_from"), old_wind.get("samples"))
-            data = track_json(sail, extras)
-            store.upload("tracks", row["track_path"], data, "application/json")
+            doc = track_doc(sail, extras)
+            save_track(store, gid, doc, row["track_path"])
             numbers = {
                 "duration_s": sail.duration_s,
                 "distance_m": sail.distance_m,
@@ -411,10 +426,10 @@ def recalc(store: SupabaseStore | None = None) -> int:
                 "max_speed_kn": max_sustained_kn(sail.points),
             }
             store.update_sail(gid, numbers)
-            save_preview(store, gid, json.loads(data), previews.get(gid))
+            save_preview(store, gid, doc, previews.get(gid))
             edit = edits.get(gid)
             if edit and edit.get("cuts"):
-                store.update_edit(gid, stats_after_cuts(numbers, json.loads(data), edit["cuts"]))
+                store.update_edit(gid, stats_after_cuts(numbers, doc, edit["cuts"]))
             paused = sum((b - a).total_seconds() for a, b in sail.pauses)
             log.info(
                 "Recalculated %s (%s): %d pause(s), %.0f min paused; time %.0f -> %.0f min",
