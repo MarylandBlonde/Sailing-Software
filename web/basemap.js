@@ -38,9 +38,9 @@ function loadMapLibre() {
     const el = Object.assign(document.createElement(tag), attrs, { onload: ok, onerror: fail });
     document.head.append(el);
   });
-  maplibreReady ??= add("link", { rel: "stylesheet", href: "https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" })
-    .then(() => add("script", { src: "https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" }))
-    .then(() => add("script", { src: "https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js" }))
+  maplibreReady ??= add("link", { rel: "stylesheet", href: "vendor/maplibre-gl-5.24.1/maplibre-gl.css" })
+    .then(() => add("script", { src: "vendor/maplibre-gl-5.24.1/maplibre-gl.js" }))
+    .then(() => add("script", { src: "vendor/maplibre-gl-leaflet-0.1.4.js" }))
     .catch((e) => { maplibreReady = null; throw e; });
   return maplibreReady;
 }

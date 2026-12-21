@@ -8,9 +8,20 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- Talk to the database and map servers early, while the app's files load -->
+  <link rel="preconnect" href="https://uahujnbvnoggwlujkssx.supabase.co" crossorigin>
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+  <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
   <link rel="stylesheet" href="style.css">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Fetch every module at once instead of discovering them one import at a time -->
+  <link rel="modulepreload" href="vendor/supabase-js-2.120.1.js">
+  <link rel="modulepreload" href="config.js">
+  <link rel="modulepreload" href="basemap.js">
+  <link rel="modulepreload" href="dashboard.js">
+  <link rel="modulepreload" href="edits.js">
+  <link rel="modulepreload" href="regattas.js">
+  <!-- defer: the page draws first; Leaflet still runs before the app's modules -->
+  <script defer src="vendor/leaflet-1.9.4/leaflet.js"></script>
 </head>
 <body>
   <header>
