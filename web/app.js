@@ -5,7 +5,7 @@ import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
 import { pickRegatta, editRegatta, unrecordedBox } from "./regattas.js";
-import { isEditor, initEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
+import { isEditor, initEdits, editsSnapshot, restoreEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
 
 // Phones and desktops both get the v2 dashboard (style.css lays it out
 // one column on a phone).
@@ -67,16 +67,40 @@ function show(view, title) {
 let dashScroll = 0;
 let dashBuiltFor = null;
 
+function buildDashboard(sails) {
+  if (dashBuiltFor !== sails) {
+    renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null, canEdit() ? tagger : null);
+    dashBuiltFor = sails;
+  } else {
+    showAgain();
+  }
+}
+
 async function showDashboard() {
   show("dash-view", "Dashboard");
   try {
-    const sails = await loadSails();
-    if (dashBuiltFor !== sails) {
-      renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null, canEdit() ? tagger : null);
-      dashBuiltFor = sails;
-    } else {
-      showAgain();
+    // First open: show the saved copy at once, then refresh it from the
+    // database and redraw only if something changed.
+    const saved = sailsCache ? null : await savedSails();
+    if (saved) {
+      buildDashboard(saved);
+      $("dash-view").scrollTop = dashScroll;
+      const before = dashData();
+      sailsCache = null;
+      let fresh;
+      try { fresh = await loadSails(); } catch (e) {
+        sailsCache = saved; // offline: keep showing the saved copy
+        console.warn("Couldn't refresh the sessions", e);
+        return;
+      }
+      if (dashData() === before) { dashBuiltFor = fresh; return; } // nothing new
+      if ($("dash-view").hidden) return; // you've opened a session: redrawn when you come back
+      const top = $("dash-view").scrollTop;
+      buildDashboard(fresh);
+      $("dash-view").scrollTop = top;
+      return;
     }
+    buildDashboard(await loadSails());
     $("dash-view").scrollTop = dashScroll;
   } catch (e) {
     $("dash-empty").hidden = false;
@@ -141,18 +165,69 @@ function toggleReveal() {
 
 // List of sails
 
+// "preview" is the small per-session preview the sync saves (course line,
+// centre, weather, place name), and the bounds frame the card's map. The
+// preview column only exists once supabase/session_previews.sql has run.
+const SAIL_COLUMNS = "garmin_id,name,start_time,duration_s,distance_m,avg_speed_kn,max_speed_kn,track_path,south,west,north,east";
+let previewColumn = true;
+async function fetchSails() {
+  const ask = () => supabase
+    .from("sails")
+    .select(previewColumn ? `${SAIL_COLUMNS},preview` : SAIL_COLUMNS)
+    .order("start_time", { ascending: false });
+  let res = await ask();
+  if (res.error && previewColumn && /preview/.test(res.error.message || "")) {
+    previewColumn = false;
+    res = await ask();
+  }
+  if (res.error) throw res.error;
+  return res.data;
+}
+
+// The last sessions list is kept on this device, so the dashboard shows
+// straight away next time while a fresh copy loads (see showDashboard).
+const DASH_COPY_KEY = "mdsails.dashboard.v1";
+async function signedInEmail() {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user?.email || "";
+}
+function readDashCopy(email) {
+  try {
+    const copy = JSON.parse(localStorage.getItem(DASH_COPY_KEY));
+    return copy?.email === email && Array.isArray(copy.sails) ? copy : null;
+  } catch { return null; }
+}
+let copyEmail = "";
+function saveDashCopy(email = copyEmail) {
+  copyEmail = email;
+  if (!email || !sailsRaw) return;
+  try {
+    localStorage.setItem(DASH_COPY_KEY, JSON.stringify({ email, sails: sailsRaw, ...editsSnapshot() }));
+  } catch { /* full or blocked: just no quick start next time */ }
+}
+const forgetDashCopy = () => { try { localStorage.removeItem(DASH_COPY_KEY); } catch { /* blocked */ } };
+const dashData = () => JSON.stringify({ sails: sailsRaw, ...editsSnapshot() });
+
 async function loadSails() {
   if (sailsCache) return sailsCache;
   // The sessions, your edits and the regattas are all asked for at once.
-  const [{ data, error }] = await Promise.all([
-    supabase
-      .from("sails")
-      .select("garmin_id,name,start_time,duration_s,distance_m,avg_speed_kn,max_speed_kn,track_path")
-      .order("start_time", { ascending: false }),
-    initEdits(supabase),
-  ]);
-  if (error) throw error;
+  const [data] = await Promise.all([fetchSails(), initEdits(supabase)]);
   sailsRaw = data;
+  sailsCache = withUnrecorded(applyEdits(sailsRaw));
+  saveDashCopy(await signedInEmail());
+  return sailsCache;
+}
+
+// The saved copy, if there is one for this login. Used once per app start.
+let triedDashCopy = false;
+async function savedSails() {
+  if (triedDashCopy) return null;
+  triedDashCopy = true;
+  const copy = readDashCopy(await signedInEmail());
+  if (!copy) return null;
+  copyEmail = copy.email;
+  await restoreEdits(supabase, copy);
+  sailsRaw = copy.sails;
   sailsCache = withUnrecorded(applyEdits(sailsRaw));
   return sailsCache;
 }
@@ -406,7 +481,7 @@ function initSheet() {
 }
 
 // After a removal or cut: rebuild the list of sails from the saved edits.
-function refreshSails() { sailsCache = withUnrecorded(applyEdits(sailsRaw)); }
+function refreshSails() { sailsCache = withUnrecorded(applyEdits(sailsRaw)); saveDashCopy(); }
 
 async function removeSail(s) {
   const ok = await confirmBox({
@@ -592,6 +667,8 @@ $("settings-back").onclick = () => (location.hash = "");
 initSheet();
 $("signout").onclick = async () => {
   await supabase.auth.signOut();
+  forgetDashCopy();
+  copyEmail = "";
   recentTracks.clear();
   sailsCache = null;
   sailsRaw = null;

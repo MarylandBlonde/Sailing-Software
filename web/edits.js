@@ -37,6 +37,19 @@ export async function initEdits(client) {
   else for (const row of r.data) regattas.set(row.id, row);
 }
 
+// The edits and regattas as plain rows, so the dashboard can be shown from
+// a saved copy straight away next time (see loadSails in app.js).
+export const editsSnapshot = () => ({ edits: [...edits.values()], regattas: [...regattas.values()] });
+export async function restoreEdits(client, snap) {
+  supabase = client;
+  const { data } = await supabase.auth.getSession();
+  canEditFlag = isEditor(data.session?.user?.email);
+  edits.clear();
+  regattas.clear();
+  for (const row of snap?.edits || []) edits.set(String(row.garmin_id), row);
+  for (const row of snap?.regattas || []) regattas.set(row.id, row);
+}
+
 export const canEdit = () => canEditFlag;
 export const editOf = (id) => edits.get(String(id));
 
