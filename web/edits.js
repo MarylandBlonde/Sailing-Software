@@ -23,8 +23,9 @@ export async function initEdits(client) {
   supabase = client;
   const { data } = await supabase.auth.getSession();
   canEditFlag = isEditor(data.session?.user?.email);
+  // Both asked at the same time, to save a round trip.
+  const [res, r] = await Promise.all([supabase.from("sail_edits").select("*"), supabase.from("regattas").select("*")]);
   edits.clear();
-  const res = await supabase.from("sail_edits").select("*");
   if (res.error) {
     // Table not set up yet: everything still works, just without edits.
     console.warn("No sail edits table yet", res.error.message);
@@ -32,7 +33,6 @@ export async function initEdits(client) {
   }
   for (const row of res.data) edits.set(String(row.garmin_id), row);
   regattas.clear();
-  const r = await supabase.from("regattas").select("*");
   if (r.error) console.warn("No regattas table yet", r.error.message);
   else for (const row of r.data) regattas.set(row.id, row);
 }

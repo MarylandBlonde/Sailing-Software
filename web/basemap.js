@@ -97,6 +97,15 @@ export async function lightLayer({ snapshot = false } = {}) {
   }
 }
 
+// The same light map for the session-card pictures, without any text labels:
+// at card size they're barely readable, and leaving them out means no label
+// fonts to download and quicker drawing. Also loads MapLibre (the cards use
+// it directly, as one hidden map: see dashboard.js).
+export async function cardStyle() {
+  const [style] = await Promise.all([getPositronStyle(), loadMapLibre()]);
+  return { ...style, layers: style.layers.filter((l) => l.type !== "symbol") };
+}
+
 // --- Picture-tile layers ---------------------------------------------------
 
 const streetLayer = () => L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {

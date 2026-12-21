@@ -4,7 +4,7 @@
 // app.js calls renderDashboard() once the sails are loaded, and showAgain()
 // when you come back from a sail. On a phone, style.css stacks it in one column.
 
-import { lightLayer } from "./basemap.js";
+import { lightLayer, cardStyle } from "./basemap.js";
 import { cutPoints, regattaOf } from "./edits.js";
 
 const $ = (id) => document.getElementById(id);
@@ -115,21 +115,65 @@ function meanCenter(points) {
   return n ? [la / n, lo / n] : null;
 }
 
-// Tracks: download each once, a few at a time.
+// Tracks: download each once, a few at a time. When several are waiting, the
+// one for whatever is closest to the screen goes next (so the cards you've
+// scrolled to come first), and nothing more starts while the dashboard is
+// hidden (you're looking at a session, which needs the connection more).
 const trackPromises = new Map();
+const trackWaiting = new Map(); // garmin_id -> { run, els }
 let active = 0;
-const waiting = [];
-function track(s) {
-  if (!trackPromises.has(s.garmin_id)) {
-    trackPromises.set(s.garmin_id, new Promise((ok, fail) => {
+let trackRetry = null;
+function track(s, el = null) {
+  const id = s.garmin_id;
+  if (!trackPromises.has(id)) {
+    trackPromises.set(id, new Promise((ok, fail) => {
       const run = () => {
         active++;
-        ctx.loadTrack(s).then(ok, fail).finally(() => { active--; waiting.shift()?.(); });
+        ctx.loadTrack(s).then(ok, fail).finally(() => { active--; nextTrack(); });
       };
-      active < 4 ? run() : waiting.push(run);
+      if (active < 4 && !$("dash-view").hidden) run();
+      else {
+        trackWaiting.set(id, { run, els: new Set() });
+        if (active < 4) nextTrack(); // only held back because the dashboard is hidden: check again soon
+      }
     }));
   }
-  return trackPromises.get(s.garmin_id);
+  if (el) trackWaiting.get(id)?.els.add(el);
+  return trackPromises.get(id);
+}
+function nextTrack() {
+  clearTimeout(trackRetry);
+  while (active < 4 && trackWaiting.size) {
+    if ($("dash-view").hidden) { trackRetry = setTimeout(nextTrack, 500); return; }
+    const entries = [...trackWaiting];
+    const i = nearest(entries.map(([, w]) => [...w.els]));
+    const [id, w] = entries[i];
+    trackWaiting.delete(id);
+    w.run();
+  }
+}
+
+// How far an element is from the visible part of the page, in pixels: 0 when
+// any of it is on screen. Elements that aren't showing count as far away.
+const FAR = 1e9;
+function screenDistance(els) {
+  let best = FAR;
+  for (const el of els) {
+    if (!el?.isConnected) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    best = Math.min(best, r.bottom < 0 ? -r.bottom : r.top > window.innerHeight ? r.top - window.innerHeight : 0);
+  }
+  return best;
+}
+// Index of the closest one; the earliest one wins a tie.
+function nearest(elLists) {
+  let best = 0, bestD = Infinity;
+  elLists.forEach((els, i) => {
+    const d = screenDistance(els);
+    if (d < bestD) { best = i; bestD = d; }
+  });
+  return best;
 }
 
 // Name the spot from the map (OpenStreetMap's Nominatim), like "Bembe Beach"
@@ -166,7 +210,7 @@ function lookupPlace(s, center, start) {
 }
 
 // Fill in the centre (and place name) for every sail, then put the markers up.
-async function ensureMeta(s) {
+async function ensureMeta(s, el = null) {
   if (s.unrecorded) {
     // No track: its pin is the place you typed, named like the other
     // sessions (the nearest neighbourhood or town, not the street address).
@@ -180,7 +224,7 @@ async function ensureMeta(s) {
   }
   const m = meta[s.garmin_id];
   if (m?.c) { if (!m.place) lookupPlace(s, m.c, m.st); return m; }
-  const t = await track(s);
+  const t = await track(s, el);
   const pts = cutPoints(t.points || [], s.cuts);
   const c = meanCenter(pts);
   if (!c) return null;
@@ -374,7 +418,7 @@ async function renderOverview(sails) {
   };
   await Promise.all(sails.map(async (s) => {
     let m;
-    try { m = await ensureMeta(s); } catch (e) { console.warn("Track didn't load", e); return; }
+    try { m = await ensureMeta(s, $("overview-map")); } catch (e) { console.warn("Track didn't load", e); return; }
     if (!m?.c || season.key !== mine) return;
     const icon = L.divIcon({ className: s.kind === "regatta" ? "sail-pin regatta" : "sail-pin", html: "<span></span>", iconSize: [34, 34] });
     const mk = L.marker(m.c, { icon, keyboard: true, alt: ymd(startOf(s)), riseOnHover: true }).addTo(markerLayer);
@@ -388,13 +432,65 @@ async function renderOverview(sails) {
 
 // ---------- Recent Sessions cards ----------
 
-// Each card's map is drawn once with a live map, then saved as a picture and
-// the live map is thrown away. Scrolling then just shows pictures (nothing
-// reloads), and only one WebGL map exists at a time. Pictures are kept for
-// this browser tab (sessionStorage), so coming back later is instant too.
-const SNAP_KEY = "sails.snap.v6."; // v6: smoothed track line (v5 dropped blank pictures)
+// Each card's map is a picture. It is drawn once, then kept on this device
+// (in the browser's database), so it shows straight away on every later
+// visit, even after the app was closed. It is drawn again only when the
+// session changes (a cut) or the card has grown a lot bigger.
+//
+// One hidden map draws all the pictures, moving from session to session.
+// That is much quicker than starting a new map for every card, and sessions
+// in the same area reuse the map squares already loaded. The cards closest
+// to what you've scrolled to are drawn first (checked again before each one),
+// and until its picture is ready a card shows its course line on grey.
+const PIC_VERSION = 7; // v7: kept on the device, no labels; v6 smoothed the track line
+const picKey = (s) => `${PIC_VERSION}|${JSON.stringify(s.cuts || [])}|${s.duration_s}|${s.distance_m}`;
+const pics = new Map(); // String(garmin_id) -> { key, w, url, line }, for this visit
 const snapQueue = [];
 let snapping = false;
+
+// Pictures from before (kept only until the tab closed): clear them out.
+try { for (const k of Object.keys(sessionStorage)) if (k.startsWith("sails.snap.")) sessionStorage.removeItem(k); } catch { /* blocked */ }
+
+// The browser's database (IndexedDB), one entry per session:
+// { key, w, h, line, blob }. If it can't be opened (some private windows),
+// pictures are just kept for this visit.
+let picDbPromise = null;
+function picDb() {
+  picDbPromise ??= new Promise((ok, fail) => {
+    const req = indexedDB.open("mdsails-pictures", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("cards");
+    req.onsuccess = () => ok(req.result);
+    req.onerror = () => fail(req.error);
+  }).catch((e) => { console.warn("Card pictures won't be kept on this device", e); return null; });
+  return picDbPromise;
+}
+async function picStore(mode, fn) {
+  const db = await picDb();
+  if (!db) return null;
+  return new Promise((ok) => {
+    try {
+      const req = fn(db.transaction("cards", mode).objectStore("cards"));
+      req.onsuccess = () => ok(req.result ?? null);
+      req.onerror = () => ok(null);
+    } catch { ok(null); }
+  });
+}
+const picGet = (id) => picStore("readonly", (st) => st.get(String(id)));
+const picPut = (id, rec) => picStore("readwrite", (st) => st.put(rec, String(id)));
+const picDelete = (id) => picStore("readwrite", (st) => st.delete(String(id)));
+
+// A kept picture is good if it was drawn for this version of the session and
+// for a card about this size (a much bigger card would look blurry).
+const fits = (rec, s, el) => rec && rec.key === picKey(s) && (!el.clientWidth || el.clientWidth <= rec.w * 1.25);
+
+function remember(id, rec) {
+  id = String(id);
+  const old = pics.get(id);
+  if (old?.url) URL.revokeObjectURL(old.url);
+  const p = { key: rec.key, w: rec.w, url: URL.createObjectURL(rec.blob), line: rec.line };
+  pics.set(id, p);
+  return p;
+}
 
 function trackSegments(points) {
   const segs = [];
@@ -409,23 +505,73 @@ function trackSegments(points) {
   return segs;
 }
 
-// The map is a JPEG; the pink track goes on top as a vector line (SVG), so it
-// stays sharp on any screen (JPEG blurs thin coloured lines into blocks).
-// "slice" crops the line the same way object-fit: cover crops the picture.
+// The pink course line as an SVG over the picture, so it stays sharp on any
+// screen (a JPEG blurs thin coloured lines into blocks). "slice" crops the
+// line the same way object-fit: cover crops the picture.
+function lineSvg(line) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "sess-line-svg");
+  svg.setAttribute("viewBox", `0 0 ${line.w} ${line.h}`);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = `<path d="${line.d}" fill="none" stroke="${PINK}" stroke-opacity=".95" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  return svg;
+}
+const sameLine = (svg, line) => svg?.getAttribute("viewBox") === `0 0 ${line.w} ${line.h}` && svg.firstChild?.getAttribute("d") === line.d;
+
+// While the map picture is being drawn: just the course line on grey.
+function showLine(el, line) {
+  if (!line.d || el.querySelector(".sess-pic") || sameLine(el.querySelector(".sess-line-svg"), line)) return;
+  el.replaceChildren(lineSvg(line));
+}
+
 function showPicture(el, url, line) {
-  el.classList.remove("drawing");
   const img = Object.assign(new Image(), { src: url, alt: "", className: "sess-pic", draggable: false });
-  const kids = [img];
-  if (line) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("class", "sess-line-svg");
-    svg.setAttribute("viewBox", `0 0 ${line.w} ${line.h}`);
-    svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
-    svg.setAttribute("aria-hidden", "true");
-    svg.innerHTML = `<path d="${line.d}" fill="none" stroke="${PINK}" stroke-opacity=".95" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-    kids.push(svg);
+  const drawn = el.querySelector(".sess-line-svg");
+  if (line && sameLine(drawn, line)) {
+    // The line is already showing: slide the map in under it.
+    for (const k of [...el.children]) if (k !== drawn) k.remove();
+    el.insertBefore(img, drawn);
+  } else {
+    el.replaceChildren(...(line ? [img, lineSvg(line)] : [img]));
   }
-  el.replaceChildren(...kids);
+}
+
+// Where the card's map looks: the same view the card maps have always had
+// (Leaflet's fitBounds with 18 px padding, zoom in quarter steps, at most
+// zoom 18), worked out here so the line can be drawn before the map exists.
+const MAX_LAT = 85.0511287798;
+const mercX = (lon) => (lon + 180) / 360;
+const mercY = (lat) => {
+  const s = Math.sin((Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180);
+  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+};
+const latOf = (y) => (Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) * 360) / Math.PI - 90;
+
+function cardView(segs, w, h) {
+  let west = Infinity, east = -Infinity, north = -Infinity, south = Infinity;
+  for (const seg of segs) for (const [la, lo] of seg) {
+    if (lo < west) west = lo;
+    if (lo > east) east = lo;
+    if (la > north) north = la;
+    if (la < south) south = la;
+  }
+  if (west === Infinity) return { cx: mercX(-76.4), cy: mercY(39), zoom: 10 }; // no track: the usual sailing area
+  const cx = (mercX(west) + mercX(east)) / 2, cy = (mercY(north) + mercY(south)) / 2;
+  const PAD = 18, SNAP = 0.25;
+  let zoom = Math.log2(Math.min((w - 2 * PAD) / ((mercX(east) - mercX(west)) * 256), (h - 2 * PAD) / ((mercY(south) - mercY(north)) * 256)));
+  if (Number.isFinite(zoom)) {
+    zoom = Math.round(zoom / (SNAP / 100)) * (SNAP / 100); // as Leaflet does: within 1% of a step counts as that step
+    zoom = Math.floor(zoom / SNAP) * SNAP;
+  }
+  return { cx, cy, zoom: Math.max(0, Math.min(18, Number.isFinite(zoom) ? zoom : 18)) };
+}
+
+// The smoothed course line in the card's own pixels.
+function cardLine(segs, view, w, h) {
+  const k = 256 * 2 ** view.zoom;
+  const px = segs.map((seg) => seg.map(([la, lo]) => ({ x: (mercX(lo) - view.cx) * k + w / 2, y: (mercY(la) - view.cy) * k + h / 2 })));
+  return { w, h, d: smoothPath(px) };
 }
 
 // Turns screen points into a smooth SVG path: each point is averaged with its
@@ -461,28 +607,77 @@ function smoothPath(segments) {
 }
 
 function queueCardMap(s, el) {
-  let url = null;
-  let line = null;
-  try {
-    url = sessionStorage.getItem(SNAP_KEY + s.garmin_id);
-    line = JSON.parse(sessionStorage.getItem(SNAP_KEY + s.garmin_id + ".line"));
-  } catch { /* blocked */ }
-  if (url && url.length > 200 && line) return showPicture(el, url, line);
-  snapQueue.push([s, el]);
-  if (!snapping) drainSnaps();
+  const mem = pics.get(String(s.garmin_id));
+  if (fits(mem, s, el)) return showPicture(el, mem.url, mem.line);
+  picGet(s.garmin_id).then((rec) => {
+    if (!el.isConnected) return;
+    if (fits(rec, s, el)) {
+      const p = remember(s.garmin_id, rec);
+      return showPicture(el, p.url, p.line);
+    }
+    // Not drawn yet: show the course line as soon as its track is here,
+    // and line the card up for its map picture.
+    track(s, el).then((t) => {
+      const w = el.clientWidth, h = el.clientHeight;
+      if (!el.isConnected || !w || !h) return;
+      const segs = trackSegments(cutPoints(t.points, s.cuts));
+      showLine(el, cardLine(segs, cardView(segs, w, h), w, h));
+    }).catch(() => {});
+    snapQueue.push([s, el]);
+    if (!snapping) drainSnaps();
+  });
 }
 
 async function drainSnaps() {
   snapping = true;
   while (snapQueue.length) {
-    const [s, el] = snapQueue[0];
-    // Wait while the dashboard is hidden (you're looking at a sail).
-    while (el.isConnected && !el.clientWidth) await sleep(500);
-    snapQueue.shift();
-    if (!el.isConnected) continue; // the cards were rebuilt meanwhile
+    // Cards that were rebuilt meanwhile are dropped.
+    for (let i = snapQueue.length - 1; i >= 0; i--) if (!snapQueue[i][1].isConnected) snapQueue.splice(i, 1);
+    if (!snapQueue.length) break;
+    // Wait while the dashboard is hidden (you're looking at a session, or
+    // the app is in the background).
+    if ($("dash-view").hidden || document.hidden) { await sleep(500); continue; }
+    const [s, el] = snapQueue.splice(nearest(snapQueue.map(([, e]) => [e])), 1)[0];
+    if (!el.clientWidth) { snapQueue.push([s, el]); await sleep(500); continue; } // not showing yet
     try { await drawCardMap(s, el); } catch (e) { console.warn("Card map failed", e); }
   }
   snapping = false;
+  dropSnapMapSoon();
+}
+
+// The hidden map. It lives off screen at the card's size, and is put away
+// a little while after the last picture so it doesn't hold on to memory.
+let snapMap = null, snapMapTimer = null;
+async function getSnapMap(w, h) {
+  clearTimeout(snapMapTimer);
+  if (!snapMap) {
+    const style = await cardStyle(); // also loads MapLibre
+    const box = document.createElement("div");
+    box.setAttribute("aria-hidden", "true");
+    box.style.cssText = `position:fixed;left:-10000px;top:0;width:${w}px;height:${h}px;pointer-events:none`;
+    document.body.append(box);
+    const gl = new maplibregl.Map({
+      container: box, style, interactive: false, attributionControl: false, fadeDuration: 0,
+      canvasContextAttributes: { preserveDrawingBuffer: true }, preserveDrawingBuffer: true,
+      center: [-76.4, 39], zoom: 9,
+    });
+    snapMap = { gl, box, w, h, frames: 0 };
+    gl.on("render", () => snapMap && snapMap.frames++);
+  } else if (snapMap.w !== w || snapMap.h !== h) {
+    Object.assign(snapMap.box.style, { width: `${w}px`, height: `${h}px` });
+    snapMap.gl.resize();
+    Object.assign(snapMap, { w, h });
+  }
+  return snapMap.gl;
+}
+function dropSnapMapSoon() {
+  clearTimeout(snapMapTimer);
+  snapMapTimer = setTimeout(() => {
+    if (!snapMap || snapping) return;
+    snapMap.gl.remove();
+    snapMap.box.remove();
+    snapMap = null;
+  }, 20000);
 }
 
 const waitIdle = (gl, ms) => new Promise((ok) => {
@@ -493,7 +688,7 @@ const waitIdle = (gl, ms) => new Promise((ok) => {
 });
 
 // True once the map canvas has something on it. An unpainted canvas is
-// see-through, which turns black when saved as a JPEG.
+// see-through, which turns black when saved as a picture.
 function hasPicture(src) {
   try {
     const c = Object.assign(document.createElement("canvas"), { width: 12, height: 12 });
@@ -516,83 +711,80 @@ function hasMapShapes(gl) {
     return gl.queryRenderedFeatures().some((f) => f.layer?.type !== "background");
   } catch { return true; } // can't ask: fall back to the colour check
 }
-const mapReady = (gl) => hasPicture(gl.getCanvas()) && hasMapShapes(gl);
+// (since, for the hidden card map: only once it has drawn again after moving)
+const mapReady = (gl, since = null) => (since == null || snapMap?.frames > since) && hasPicture(gl.getCanvas()) && hasMapShapes(gl);
+
+// The map canvas, on the card's grey, as a small picture file (WebP where
+// the browser can make one, else JPEG).
+async function takePicture(gl) {
+  const src = gl.getCanvas();
+  const c = Object.assign(document.createElement("canvas"), { width: src.width, height: src.height });
+  const g = c.getContext("2d");
+  g.fillStyle = "#f2f3f5"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(src, 0, 0);
+  const encode = (type, q) => new Promise((ok) => c.toBlob(ok, type, q));
+  let blob = await encode("image/webp", 0.85);
+  if (blob?.type !== "image/webp") blob = await encode("image/jpeg", 0.88);
+  return blob && blob.size > 200 ? blob : null; // tiny = nothing drawn
+}
 
 async function drawCardMap(s, el) {
-  const t = await track(s);
+  const t = await track(s, el);
   const segs = trackSegments(cutPoints(t.points, s.cuts));
-  // A still map: no dragging or zooming; clicking anywhere on the card opens the sail.
-  el.classList.add("drawing"); // the live map stays hidden until its picture is finished
+  const w = el.clientWidth, h = el.clientHeight;
+  if (!el.isConnected) return;
+  if (!w || !h) { snapQueue.push([s, el]); return; } // hidden meanwhile: later
+  const view = cardView(segs, w, h);
+  const line = cardLine(segs, view, w, h);
+  showLine(el, line);
+
+  let gl;
+  try { gl = await getSnapMap(w, h); } catch (e) {
+    console.warn("Light map didn't load, using a live card map", e);
+    return liveCardMap(el, segs);
+  }
+  // Move to this card's view and wait until it's drawn there. (MapLibre
+  // counts zoom in 512 px squares, Leaflet in 256 px ones: one less.)
+  const settled = new Promise((ok) => { const tm = setTimeout(ok, 8000); gl.once("idle", () => { clearTimeout(tm); ok(); }); });
+  const since = snapMap.frames;
+  gl.jumpTo({ center: [view.cx * 360 - 180, latOf(view.cy)], zoom: view.zoom - 1 });
+  gl.triggerRepaint();
+  await settled;
+  // The map can report "done" a moment before it has actually painted, and a
+  // picture taken then comes out black or empty grey. Check that something
+  // is drawn, and give it a few more chances if not.
+  for (let i = 0; i < 8 && el.isConnected && !mapReady(gl, since); i++) {
+    gl.triggerRepaint();
+    await new Promise((ok) => { const tm = setTimeout(ok, 1500); gl.once("render", () => { clearTimeout(tm); setTimeout(ok, 50); }); });
+    await waitIdle(gl, 4000);
+  }
+  if (!el.isConnected) return;
+  // Still not drawn (slow connection): leave this one card as a live map that
+  // fills in by itself, and try for a picture again next visit.
+  if (!mapReady(gl, since)) return liveCardMap(el, segs);
+  let blob = null;
+  try { blob = await takePicture(gl); } catch (e) { console.warn("Couldn't save the card map as a picture", e); }
+  if (!blob) return liveCardMap(el, segs);
+  const rec = { key: picKey(s), w, h, line, blob };
+  const p = remember(s.garmin_id, rec);
+  if (el.isConnected) showPicture(el, p.url, line);
+  picPut(s.garmin_id, rec);
+}
+
+// The way cards used to be: a small live map with the line on it. Only used
+// when a picture can't be made.
+async function liveCardMap(el, segs) {
+  if (!el.isConnected) return;
+  el.replaceChildren();
   const map = L.map(el, {
     zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25, fadeAnimation: false, zoomAnimation: false,
     dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
   });
   const line = L.polyline(segs, { color: PINK, weight: 2.5, opacity: 0.95, interactive: false });
   if (segs.length) map.fitBounds(line.getBounds(), { padding: [18, 18] });
-  else if (s.south != null) map.fitBounds([[s.south, s.west], [s.north, s.east]], { padding: [18, 18] });
   else map.setView([39, -76.4], 10);
-  const base = await lightLayer({ snapshot: true });
-  base.addTo(map);
-  const gl = base.getMaplibreMap?.();
-  if (!gl) { line.addTo(map); el.classList.remove("drawing"); return; } // the fallback picture map: just leave it live
-
-  await waitIdle(gl, 8000);
-  // If the dashboard was hidden meanwhile (you opened a session), the map has
-  // no size and would be saved as a blank picture: wait, re-fit, redraw.
-  while (el.isConnected && (!el.clientWidth || !gl.getCanvas().width)) {
-    await sleep(500);
-    if (el.clientWidth) {
-      map.invalidateSize();
-      gl.resize();
-      if (segs.length) map.fitBounds(line.getBounds(), { padding: [18, 18] });
-      await waitIdle(gl, 8000);
-    }
-  }
-  if (!el.isConnected) { map.remove(); return; }
-  // The map can report "done" a moment before it has actually painted (for
-  // example right after a resize), and a picture taken then comes out black.
-  // Check that something is drawn, and give it a few more chances if not.
-  for (let i = 0; i < 8 && el.isConnected && !mapReady(gl); i++) {
-    gl.triggerRepaint();
-    await new Promise((ok) => { const t = setTimeout(ok, 1500); gl.once("render", () => { clearTimeout(t); setTimeout(ok, 50); }); });
-    await waitIdle(gl, 4000);
-  }
-  if (!el.isConnected) { map.remove(); return; }
-  if (!mapReady(gl)) {
-    // Still not drawn (slow connection): don't save a picture. Leave this one
-    // map live so it fills in by itself once the map arrives, and try for a
-    // picture again next visit.
-    line.addTo(map);
-    el.classList.remove("drawing");
-    return;
-  }
-  try {
-    const src = gl.getCanvas();
-    const w = el.clientWidth, h = el.clientHeight;
-    const k = src.width / w; // device pixels per CSS pixel
-    const c = Object.assign(document.createElement("canvas"), { width: Math.round(w * k), height: Math.round(h * k) });
-    const g = c.getContext("2d");
-    g.fillStyle = "#f2f3f5"; g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(src, 0, 0, c.width, c.height);
-    // The track as an SVG path in this box's CSS pixels, smoothed so the
-    // watch's small GPS wobbles don't look like jagged pixel steps.
-    const d = smoothPath(segs.map((seg) => seg.map((ll) => map.latLngToContainerPoint(ll))));
-    const svgLine = { w, h, d };
-    const url = c.toDataURL("image/jpeg", 0.88);
-    if (url.length < 200) throw new Error("picture came out empty"); // "data:," = nothing drawn
-    map.remove();
-    showPicture(el, url, svgLine);
-    try {
-      sessionStorage.setItem(SNAP_KEY + s.garmin_id + ".line", JSON.stringify(svgLine));
-      sessionStorage.setItem(SNAP_KEY + s.garmin_id, url);
-    } catch { /* full: keep it in the page only */ }
-  } catch (e) {
-    if (e.message === "picture came out empty") { map.remove(); return; } // try again next visit
-    // Couldn't read the map back as a picture: keep it live instead.
-    console.warn("Couldn't save the card map as a picture", e);
-    line.addTo(map);
-    el.classList.remove("drawing");
-  }
+  (await lightLayer()).addTo(map);
+  line.addTo(map);
 }
 
 // Wind and air temperature for a tile, from the sail's weather (saved in its
@@ -605,7 +797,7 @@ function fillWeather(s, card) {
   const m = meta[s.garmin_id];
   // (No weather yet? Look again next time: the sync may add it later.)
   if (m?.wx?.some((v) => v != null)) return put(...m.wx);
-  track(s).then((t) => {
+  track(s, card).then((t) => {
     const wx = [t.weather?.wind?.avg_kn ?? null, t.weather?.air?.f ?? null];
     meta[s.garmin_id] = { ...meta[s.garmin_id], wx };
     saveMeta();
@@ -768,7 +960,9 @@ window.addEventListener("scroll", closeMenu, true);
 
 // A sail was cut: draw its card picture and centre again next time.
 export function forgetSail(id) {
-  try { sessionStorage.removeItem(SNAP_KEY + id); sessionStorage.removeItem(SNAP_KEY + id + ".line"); } catch { /* blocked */ }
+  const p = pics.get(String(id));
+  if (p) { URL.revokeObjectURL(p.url); pics.delete(String(id)); }
+  picDelete(id);
   if (meta[id]) { delete meta[id].c; saveMeta(); }
 }
 

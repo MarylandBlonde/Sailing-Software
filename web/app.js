@@ -142,13 +142,16 @@ function toggleReveal() {
 
 async function loadSails() {
   if (sailsCache) return sailsCache;
-  const { data, error } = await supabase
-    .from("sails")
-    .select("garmin_id,name,start_time,duration_s,distance_m,avg_speed_kn,max_speed_kn,track_path")
-    .order("start_time", { ascending: false });
+  // The sessions, your edits and the regattas are all asked for at once.
+  const [{ data, error }] = await Promise.all([
+    supabase
+      .from("sails")
+      .select("garmin_id,name,start_time,duration_s,distance_m,avg_speed_kn,max_speed_kn,track_path")
+      .order("start_time", { ascending: false }),
+    initEdits(supabase),
+  ]);
   if (error) throw error;
   sailsRaw = data;
-  await initEdits(supabase);
   sailsCache = withUnrecorded(applyEdits(sailsRaw));
   return sailsCache;
 }
