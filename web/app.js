@@ -92,8 +92,8 @@ const fmtNm = (m) => (m ? `${(m / 1852).toFixed(2)} nm` : "");
 
 // Sign in
 
-// Supabase accounts need an email address, so an ID like "mom" is turned into
-// "mom@mdsails.pages.dev" behind the scenes. No email is ever sent there.
+// Supabase accounts need an email address, so an ID like "guest" is turned into
+// "guest@mdsails.pages.dev" behind the scenes. No email is ever sent there.
 // Anything with an @ is used as-is, so older email accounts still work.
 const ID_DOMAIN = "mdsails.pages.dev";
 function idToEmail(id) {
@@ -112,7 +112,7 @@ async function signIn(event) {
   }
   submit.disabled = true;
   submit.textContent = "Signing in…";
-  // One ID, two passwords: the view password signs in to <id>@..., the edit
+  // One ID, two passwords: the guest password signs in to <id>@..., the edit
   // password to the ID's twin account <id>.admin@..., which may remove and
   // cut sessions (see supabase/sail_edits.sql). Try the view one first.
   const email = idToEmail(form.get("id").trim());
@@ -178,7 +178,7 @@ async function showSettings() {
   const admin = isEditor(email);
   const id = email.endsWith(`@${ID_DOMAIN}`) ? email.split("@")[0].replace(/\.admin$/, "") : email;
   $("account-id").textContent = `Signed in as ${id.charAt(0).toUpperCase()}${id.slice(1)}`;
-  $("account-badge").textContent = admin ? "Admin" : "View only";
+  $("account-badge").textContent = admin ? "Admin" : "Guest";
   $("account-badge").classList.toggle("admin", admin);
   for (const r of document.querySelectorAll('input[name="source"]')) {
     r.checked = r.value === getSetting("source");
