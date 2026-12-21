@@ -44,7 +44,6 @@ const ICON = {
   wind: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8h10.5a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12h15.5a2.5 2.5 0 1 1-2.5 2.5"/><path d="M3 16h7"/></g></svg>`,
   temp: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6"/></g></svg>`,
   flag: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></g></svg>`,
-  trophyBig: `<svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></g></svg>`,
   trophy: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></g></svg>`,
   pencil: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></g></svg>`,
   ruler: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4" stroke-linecap="round"/></g></svg>`,
@@ -181,11 +180,11 @@ async function ensureMeta(s) {
 let hoverTimer = null;
 function sailCardHTML(s) {
   const d = startOf(s);
-  return `<div class="hc-title">${s.unrecorded ? esc(s.name) : ymd(d)}</div>
+  return `<div class="hc-title">${ymd(d)}</div>
     <div class="hc-line hc-muted">${longDate(d)}</div>
     <div class="hc-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
     <div class="hc-line">${ICON.clock}<span>${s.unrecorded ? "No track recorded" : dur(s.duration_s)}</span></div>
-    <span class="boat-chip">${BOAT}</span>${s.unrecorded ? ` <span class="kind-tag kind-regatta">Regatta</span>` : s.kind ? ` ${tagHTML(s)}` : ""}`;
+    <span class="boat-chip">${BOAT}</span>${s.kind ? ` ${tagHTML(s)}` : ""}`;
 }
 
 function showHover(target, html) {
@@ -650,7 +649,7 @@ function unrecordedCardHTML(s) {
   const last = new Date(`${s.days[s.days.length - 1]}T12:00:00`);
   const when = s.days.length > 1 ? `${shortDate(first)} – ${longDate(last)}` : longDate(first);
   return `<article class="sess-card unrec-card" data-id="${s.garmin_id}" tabindex="0" aria-label="${esc(s.name)}, no track recorded">
-      <div class="sess-map unrec-map"><span>${ICON.trophyBig}</span><b>No track recorded</b></div>
+      <div class="sess-map unrec-map"><b>No track recorded</b></div>
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(first)}</div>
         <div class="sess-date">${when}</div>

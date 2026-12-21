@@ -415,7 +415,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sessions-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 32px 0 14px; }
 .sessions-head .sessions-title { margin: 0; flex: 1; }
 .add-regatta { color: #1e6b3c; }
-.unrec-map { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #1e6b3c; background: repeating-linear-gradient(135deg, #eef5f0 0 12px, #e5efe8 12px 24px); }
+.unrec-map { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #1e6b3c; background: #e8f2eb; }
 .unrec-map b { font-size: 14px; font-weight: 600; color: #3d6b4f; }
 .unrec-wx { display: flex; }
 .unrec-link { display: flex; width: fit-content; color: #1e6b3c; font-weight: 600; }
