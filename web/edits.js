@@ -7,10 +7,14 @@
 //             (seconds from the start, same as the track's t), e.g. the car
 //             ride home when you forgot to stop the watch
 //   duration_s / distance_m / avg_speed_kn  the sail's numbers after the cuts
+//   kind      "practice" or "regatta"; empty = not confirmed yet (the session
+//             waits in the dashboard's "Pending" box)
+//   regatta_id  which regatta (table regattas) a regatta session belongs to
 
 let supabase = null;
 let canEditFlag = false;
 const edits = new Map(); // garmin_id -> row
+const regattas = new Map(); // id -> { id, name, techscore_url }
 
 // Only the edit login (<id>.admin@mdsails.pages.dev, the ID's edit password)
 // may remove and cut; the plain ID login only looks.
@@ -27,20 +31,27 @@ export async function initEdits(client) {
     return;
   }
   for (const row of res.data) edits.set(String(row.garmin_id), row);
+  regattas.clear();
+  const r = await supabase.from("regattas").select("*");
+  if (r.error) console.warn("No regattas table yet", r.error.message);
+  else for (const row of r.data) regattas.set(row.id, row);
 }
 
 export const canEdit = () => canEditFlag;
 export const editOf = (id) => edits.get(String(id));
 
-// Sails with edits applied: removed ones dropped, cut ones with new numbers.
+// Sails with edits applied: removed ones dropped, cut ones with new numbers,
+// and each one's kind (practice / regatta / null = not confirmed yet).
 export function applyEdits(sails) {
   return sails
     .filter((s) => !editOf(s.garmin_id)?.removed)
     .map((s) => {
       const e = editOf(s.garmin_id);
-      if (!e?.cuts?.length) return s;
+      const kind = e?.kind || null;
+      const tagged = { ...s, kind, regatta_id: kind === "regatta" ? e.regatta_id || null : null };
+      if (!e?.cuts?.length) return tagged;
       return {
-        ...s,
+        ...tagged,
         cuts: e.cuts,
         duration_s: e.duration_s ?? s.duration_s,
         distance_m: e.distance_m ?? s.distance_m,
@@ -55,6 +66,28 @@ export async function saveEdit(id, patch) {
   if (error) throw new Error(error.message);
   edits.set(String(id), row);
   return row;
+}
+
+// Same change for several sessions at once (e.g. "mark all as practice").
+export async function saveEdits(ids, patch) {
+  const now = new Date().toISOString();
+  const rows = ids.map((id) => ({ ...(editOf(id) || { removed: false, cuts: [] }), ...patch, garmin_id: Number(id), updated_at: now }));
+  const { error } = await supabase.from("sail_edits").upsert(rows);
+  if (error) throw new Error(error.message);
+  for (const row of rows) edits.set(String(row.garmin_id), row);
+}
+
+// ---------- regattas ----------
+
+export const regattaOf = (id) => (id ? regattas.get(id) : null);
+export const allRegattas = () => [...regattas.values()];
+
+// New regatta, or changes to one (name, TechScore link).
+export async function saveRegatta(row) {
+  const { data, error } = await supabase.from("regattas").upsert(row).select().single();
+  if (error) throw new Error(error.message);
+  regattas.set(data.id, data);
+  return data;
 }
 
 // ---------- cutting a track ----------

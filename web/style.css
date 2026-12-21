@@ -238,6 +238,9 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .cal-cell:hover, .cal-cell:focus-visible { transform: scale(1.35); z-index: 2; box-shadow: 0 2px 6px rgba(16,24,40,.22); outline: none; }
 .cal-cell.sailed { background: #2f7fe6; cursor: pointer; }
 .cal-cell.sailed:hover, .cal-cell.sailed:focus-visible { background: #1d63c9; }
+/* Regatta days and pins: dark green */
+.cal-cell.sailed.regatta { background: #1e6b3c; }
+.cal-cell.sailed.regatta:hover, .cal-cell.sailed.regatta:focus-visible { background: #144d2a; }
 
 /* Overview map markers: grow, darken and get a ring on hover */
 .sail-pin { display: flex; align-items: center; justify-content: center; cursor: pointer; }
@@ -251,6 +254,10 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   box-shadow: 0 0 0 2.5px #fff, 0 0 0 5px #1a5cc0, 0 2px 6px rgba(0,0,0,.3);
 }
 .sail-pin:focus { outline: none; }
+.sail-pin.regatta span { background: #1e6b3c; }
+.sail-pin.regatta:hover span, .sail-pin.regatta:focus-visible span {
+  background: #144d2a; box-shadow: 0 0 0 2.5px #fff, 0 0 0 5px #144d2a, 0 2px 6px rgba(0,0,0,.3);
+}
 
 /* Pop-up card for calendar squares and markers */
 .hover-card {
@@ -379,6 +386,52 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .role-badge { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef0f3; color: #5f6f7f; }
 .role-badge.admin { background: #e3f0ff; color: #1d5fbf; }
 
+/* Practice / regatta: Type chip, tags on cards, Pending box */
+.kind-tag {
+  display: inline-block; max-width: 100%; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+}
+.kind-practice { background: #eef0f3; color: #4a5562; }
+.kind-regatta { background: #e3f1e8; color: #1e6b3c; }
+.sess-tag { margin: 6px 44px 2px 0; }
+.hover-card .kind-tag { margin-top: 10px; }
+.sessions-none { text-align: left; margin: 0; }
+.pending-box { margin: 0 0 24px; padding: 18px 20px 20px; border-radius: 16px; background: #fff7e6; box-shadow: 0 0 0 1.5px #f2c46d inset; }
+.pending-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.pending-head .sessions-title { margin: 0; flex: 1; }
+.pending-count { display: inline-block; min-width: 26px; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #e89a0c; color: #fff; font-size: 15px; text-align: center; vertical-align: 3px; }
+.pending-note { margin: 0 0 14px; font-size: 14px; color: #6b5a33; }
+.pend-btns { display: flex; gap: 8px; margin-top: 12px; }
+.pend-btn {
+  flex: 1; padding: 9px 10px; border-radius: 9px; border: 1.5px solid #c9d0d8; background: #fff; color: var(--text);
+  font: 600 14px system-ui, sans-serif; cursor: pointer; transition: background-color .15s ease, border-color .15s ease;
+}
+.pend-btn:hover, .pend-btn:focus-visible { background: #f2f3f5; border-color: #9aa5b1; outline: none; }
+.pend-btn.pend-regatta { border-color: #1e6b3c; color: #1e6b3c; }
+.pend-btn.pend-regatta:hover, .pend-btn.pend-regatta:focus-visible { background: #e3f1e8; }
+.sess-card.pending .sess-more { bottom: auto; top: 10px; }
+
+/* Regatta boxes (regattas.js) */
+.btn-primary { font: 600 14px system-ui, sans-serif; padding: 9px 18px; border-radius: 8px; border: 0; cursor: pointer; background: #1e6b3c; color: #fff; }
+.btn-primary:hover { background: #144d2a; }
+.modal-form { max-height: calc(100vh - 32px); overflow-y: auto; }
+.modal-form p { margin-bottom: 12px; }
+.picks { display: grid; gap: 6px; margin-bottom: 8px; }
+.pick { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; background: #f4f5f7; cursor: pointer; }
+.pick input { margin: 2px 0 0; width: 18px; height: 18px; accent-color: #1e6b3c; flex: none; }
+.pick span { display: grid; gap: 2px; min-width: 0; }
+.pick b { font-weight: 600; overflow-wrap: anywhere; }
+.pick small { font-size: 12.5px; color: var(--muted); }
+.new-fields { display: grid; gap: 10px; padding: 4px 2px 2px; }
+.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.field small { font-size: 12px; }
+.field input { font: 15px system-ui, sans-serif; padding: 9px 10px; border: 1.5px solid #c9d0d8; border-radius: 8px; color: var(--text); }
+.field input:focus { outline: none; border-color: #2f7fe6; box-shadow: 0 0 0 3px rgba(47,127,230,.2); }
+.modal-form > .field { margin-bottom: 10px; }
+.form-error { color: #c62828; font-size: 13px; min-height: 0; margin: 0 0 8px !important; }
+.form-error:empty { display: none; }
+.date-pill .kind-tag { margin-left: 8px; font-size: 12px; }
+
 /* Phone-only parts of the session cards (hidden on desktop) */
 .sess-boat, .sess-sub, .sess-stats { display: none; }
 .dash-version { margin-top: 6px; }
@@ -415,6 +468,10 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .sess-stats span { display: flex; align-items: center; height: 16px; font-size: 12px; color: var(--muted); }
   .sess-stats b { font-size: 14.5px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .sess-more { top: 6px; bottom: auto; right: 6px; }
+  .sess-card.pending .sess-more { top: 6px; }
+  .pending-box { margin-bottom: 14px; padding: 14px 12px 12px; }
+  .pending-head .sessions-title { font-size: 18px; }
+  .sess-tag { margin: -4px 0 10px; }
 }
 .sess-map.drawing > * { opacity: 0; }
 

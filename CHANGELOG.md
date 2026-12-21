@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Practice or regatta.** New sessions wait in a **Pending** box at the top of the dashboard until you mark each one Practice or Regatta (edit login only). A **Type** picker (All / Practice / Regattas) filters the stats, calendar, map and sessions. Regatta days and map pins are dark green.
+- **Regattas.** A regatta has a name and an optional TechScore link, and holds all its sessions, so a two-day regatta stays together. When you mark a session as a regatta, a regatta sailed the same weekend is already picked. Change a session's type, its regatta, or a regatta's name and link from the card's three-dot menu. Needs `supabase/session_types.sql` run once.
+
 ## v3.0 — first full version (December 13, 2026)
 
 The first milestone is reached: sessions come off the Garmin Instinct 2 automatically and show up on the map with speed, tacks and gybes, and the day's wind and weather.
