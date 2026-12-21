@@ -19,7 +19,7 @@ import json
 import logging
 import os
 import zipfile
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from .fit_reader import Sail, TrackPoint, find_pauses, haversine_m, read_sail
 from .maneuvers import detect_maneuvers
@@ -231,6 +231,51 @@ def sync(since: date) -> int:
     return added
 
 
+def _when(v) -> datetime | None:
+    if not v:
+        return None
+    return datetime.fromisoformat(str(v).replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def regatta_weather(store=None, get_json=None) -> int:
+    """Wind and weather for regattas sailed without the watch.
+
+    You give such a regatta a place and about one time (sailed_at). This
+    fetches the weather for the hour either side of that time, the same way
+    as for a recorded session (nearest NOAA station, else the weather
+    model), and saves it on the regatta. Done again if you change the time.
+    Never raises: the sync carries on without it.
+    """
+    from .weather import http_get_json, sail_weather
+
+    done = 0
+    try:
+        store = store or SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+        rows = store.list_regattas()
+    except Exception:
+        log.exception("Couldn't read regattas")
+        return 0
+    for r in rows:
+        at = _when(r.get("sailed_at"))
+        if at is None or r.get("lat") is None or r.get("lon") is None:
+            continue
+        if r.get("weather") and _when(r.get("weather_for")) == at:
+            continue
+        try:
+            points = [
+                TrackPoint(time=at - timedelta(hours=1), lat=r["lat"], lon=r["lon"], speed_kn=None),
+                TrackPoint(time=at + timedelta(hours=1), lat=r["lat"], lon=r["lon"], speed_kn=None),
+            ]
+            weather = sail_weather(points, get_json or http_get_json)
+            store.update_regatta(r["id"], {"weather": weather, "weather_for": at.isoformat()})
+            wind = weather.get("wind") or {}
+            log.info("Weather for regatta %s: wind %s kn from %s", r.get("name"), wind.get("avg_kn"), wind.get("from_text"))
+            done += 1
+        except Exception:
+            log.exception("Couldn't get weather for regatta %s", r.get("name"))
+    return done
+
+
 def fix_max_speed(store: SupabaseStore, row: dict, doc: dict) -> None:
     """Sails saved before 2026-12-13 have Garmin's 1 s peak as max speed.
     Swap in the 5 s best, which is what the app's speed timeline can show."""
@@ -384,10 +429,15 @@ def main() -> None:
         return
     if args.weather or args.weather_all:
         log.info("Done: weather added to %d sail(s)", refresh_weather(redo_all=args.weather_all))
-        return
-    since = args.since or date.today() - timedelta(days=14)
-    added = sync(since)
-    log.info("Done: %d new sail(s) saved", added)
+    else:
+        since = args.since or date.today() - timedelta(days=14)
+        try:
+            added = sync(since)
+            log.info("Done: %d new sail(s) saved", added)
+        finally:
+            # Regattas sailed without the watch: weather for the time you gave.
+            # Runs even if Garmin sign-in failed (it doesn't need Garmin).
+            regatta_weather()
 
 
 if __name__ == "__main__":

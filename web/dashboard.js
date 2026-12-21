@@ -44,6 +44,7 @@ const ICON = {
   wind: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8h10.5a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12h15.5a2.5 2.5 0 1 1-2.5 2.5"/><path d="M3 16h7"/></g></svg>`,
   temp: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6"/></g></svg>`,
   flag: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></g></svg>`,
+  trophyBig: `<svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></g></svg>`,
   trophy: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></g></svg>`,
   pencil: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></g></svg>`,
   ruler: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4" stroke-linecap="round"/></g></svg>`,
@@ -76,6 +77,10 @@ const inSeason = (s, o) => {
 
 // ---------- practice or regatta ----------
 
+// The days a session covers: its start day, or every day of a regatta sailed
+// without the watch.
+const daysOf = (s) => (s.unrecorded ? s.days : [ymd(startOf(s))]);
+
 const ofType = (sails) => (type === "all" ? sails : sails.filter((s) => s.kind === type));
 
 // The small tag on a card: "Practice", or "Regatta" with the regatta's name.
@@ -96,7 +101,7 @@ try { meta = JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { meta = 
 const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* full or private */ } };
 
 // Until a nearby place name is found, use Garmin's ("Annapolis Sailing" -> "Annapolis").
-const placeOf = (s) => meta[s.garmin_id]?.place || (s.name || "").replace(/\s*Sailing$/i, "") || "Somewhere on the water";
+const placeOf = (s) => (s.unrecorded ? s.place || "Place not set" : null) || meta[s.garmin_id]?.place || (s.name || "").replace(/\s*Sailing$/i, "") || "Somewhere on the water";
 
 // Average of all the GPS points, so the marker sits in the middle of the sail.
 function meanCenter(points) {
@@ -157,6 +162,7 @@ function lookupPlace(s, center, start) {
 
 // Fill in the centre (and place name) for every sail, then put the markers up.
 async function ensureMeta(s) {
+  if (s.unrecorded) return s.center ? { c: s.center } : null; // no track: its pin is the place you typed
   const m = meta[s.garmin_id];
   if (m?.c) { if (!m.place) lookupPlace(s, m.c, m.st); return m; }
   const t = await track(s);
@@ -175,10 +181,10 @@ async function ensureMeta(s) {
 let hoverTimer = null;
 function sailCardHTML(s) {
   const d = startOf(s);
-  return `<div class="hc-title">${ymd(d)}</div>
+  return `<div class="hc-title">${s.unrecorded ? esc(s.name) : ymd(d)}</div>
     <div class="hc-line hc-muted">${longDate(d)}</div>
     <div class="hc-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
-    <div class="hc-line">${ICON.clock}<span>${dur(s.duration_s)}</span></div>
+    <div class="hc-line">${ICON.clock}<span>${s.unrecorded ? "No track recorded" : dur(s.duration_s)}</span></div>
     <span class="boat-chip">${BOAT}</span>${s.kind ? ` ${tagHTML(s)}` : ""}`;
 }
 
@@ -208,7 +214,7 @@ function hideHover() {
 // ---------- stats card: days and hours ----------
 
 function renderStats(sails) {
-  const days = new Set(sails.map((s) => ymd(startOf(s)))).size;
+  const days = new Set(sails.flatMap(daysOf)).size;
   const hours = sails.reduce((a, s) => a + (s.duration_s || 0), 0) / 3600;
 
   // Hours adding up over the season, drawn as a rising line.
@@ -289,9 +295,10 @@ function renderCalendar(sails) {
   calSails = sails;
   const byDay = new Map();
   for (const s of [...sails].sort((a, b) => startOf(a) - startOf(b))) {
-    const k = ymd(startOf(s));
-    if (!byDay.has(k)) byDay.set(k, []);
-    byDay.get(k).push(s);
+    for (const k of daysOf(s)) {
+      if (!byDay.has(k)) byDay.set(k, []);
+      byDay.get(k).push(s);
+    }
   }
   const cal = $("calendar");
   cal.innerHTML = calendarBlocks().map(([a, b]) => calendarGrid(a, b, byDay)).join("");
@@ -308,7 +315,9 @@ function renderCalendar(sails) {
     el.addEventListener("mouseleave", hideHover);
     el.addEventListener("blur", hideHover);
     // Several sails on one day: open the first one.
-    if (day) el.addEventListener("click", () => { hideHover(); ctx.open(day[0]); });
+    // (A regatta with no track has nothing to open.)
+    const real = day?.find((x) => !x.unrecorded);
+    if (real) el.addEventListener("click", () => { hideHover(); ctx.open(real); });
   }
 }
 phone.addEventListener("change", () => { if (season) renderCalendar(calSails); });
@@ -356,7 +365,7 @@ async function renderOverview(sails) {
     const mk = L.marker(m.c, { icon, keyboard: true, alt: ymd(startOf(s)), riseOnHover: true }).addTo(markerLayer);
     mk.on("mouseover", () => showHover(mk.getElement(), sailCardHTML(s)));
     mk.on("mouseout", hideHover);
-    mk.on("click", () => { hideHover(); ctx.open(s); });
+    mk.on("click", () => { hideHover(); if (!s.unrecorded) ctx.open(s); });
     placed.push(m.c);
     fit();
   }));
@@ -596,6 +605,7 @@ function fillWeather(s, card) {
 function renderSessions(sails, box = $("sessions"), pending = false) {
   box.innerHTML = sails.map((s) => {
     const d = startOf(s);
+    if (s.unrecorded) return unrecordedCardHTML(s);
     return `<article class="sess-card${pending ? " pending" : ""}" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the session on ${ymd(d)}">
       <div class="sess-map"></div>
       <div class="sess-info">
@@ -622,6 +632,7 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
   }).join("");
   for (const card of box.querySelectorAll(".sess-card")) {
     const s = sails.find((x) => String(x.garmin_id) === card.dataset.id);
+    if (s.unrecorded) { wireUnrecorded(card, s); continue; }
     card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .pend-btns")) ctx.open(s); });
     for (const b of card.querySelectorAll(".pend-btn")) b.addEventListener("click", (e) => { e.stopPropagation(); ctx.tag.setKind(s, b.dataset.kind); });
     card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
@@ -629,6 +640,51 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
     fillWeather(s, card);
     queueCardMap(s, card.querySelector(".sess-map"));
   }
+}
+
+// A regatta sailed without the watch: no map, just its name, days and place.
+// Clicking it opens its TechScore page when it has one.
+function unrecordedCardHTML(s) {
+  const r = regattaOf(s.regatta_id);
+  const first = startOf(s);
+  const last = new Date(`${s.days[s.days.length - 1]}T12:00:00`);
+  const when = s.days.length > 1 ? `${shortDate(first)} – ${longDate(last)}` : longDate(first);
+  return `<article class="sess-card unrec-card" data-id="${s.garmin_id}" tabindex="0" aria-label="${esc(s.name)}, no track recorded">
+      <div class="sess-map unrec-map"><span>${ICON.trophyBig}</span><b>No track recorded</b></div>
+      <div class="sess-info">
+        <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(first)}</div>
+        <div class="sess-date">${when}</div>
+        <div class="sess-sub">${esc(placeOf(s))} · ${esc(when)}</div>
+        <div class="sess-tag"><span class="kind-tag kind-regatta">Regatta · ${esc(s.name)}</span></div>
+        <div class="sess-line sess-place">${ICON.pin}<span>${esc(placeOf(s))}</span></div>
+        ${unrecordedWeather(r)}
+        ${r?.techscore_url ? `<div class="sess-line unrec-link">Results on TechScore ›</div>` : ""}
+        ${ctx.tag ? `<button class="sess-more" aria-label="More for this regatta" aria-haspopup="menu">${ICON.dots}</button>` : ""}
+      </div>
+    </article>`;
+}
+
+// Wind and air for the time you gave, filled in by the sync job.
+function unrecordedWeather(r) {
+  if (!r?.sailed_at) return "";
+  const at = new Date(r.sailed_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const w = r.weather?.wind, air = r.weather?.air?.f;
+  if (!r.weather || (r.weather_for && new Date(r.weather_for).getTime() !== new Date(r.sailed_at).getTime())) {
+    return `<div class="sess-line unrec-wx">${ICON.wind}<span>Wind for ${at} comes with the next sync</span></div>`;
+  }
+  const bits = [];
+  if (w?.avg_kn != null) bits.push(`${Math.round(w.avg_kn)} kts${w.from_text ? ` ${w.from_text}` : ""}${w.gust_kn != null ? `, gusts ${Math.round(w.gust_kn)}` : ""}`);
+  if (air != null) bits.push(`${Math.round(air)}°F`);
+  return `<div class="sess-line unrec-wx">${ICON.wind}<span>${bits.length ? `${esc(bits.join(" · "))} around ${at}` : `No weather found for ${at}`}</span></div>`;
+}
+
+function wireUnrecorded(card, s) {
+  const url = regattaOf(s.regatta_id)?.techscore_url;
+  const go = () => { if (url) window.open(url, "_blank", "noopener"); };
+  if (!url) card.classList.add("no-link");
+  card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more")) go(); });
+  card.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === card) go(); });
+  card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
 }
 
 // The little menu behind each card's three dots: change practice / regatta,
@@ -653,13 +709,15 @@ function openMenu(btn, s) {
   menuEl.dataset.id = s.garmin_id;
   menuEl.setAttribute("role", "menu");
   const items = [];
-  if (ctx.tag) {
+  if (s.unrecorded) {
+    items.push(["edit", ICON.pencil, "Edit regatta"], ["delete", ICON.trash, "Delete regatta", "pop-danger"]);
+  } else if (ctx.tag) {
     if (s.kind !== "practice") items.push(["practice", ICON.flag, "Mark as practice"]);
     items.push(["regatta", ICON.trophy, s.kind === "regatta" ? "Change regatta" : "Mark as regatta"]);
     if (s.kind === "regatta" && regattaOf(s.regatta_id)) items.push(["edit", ICON.pencil, "Edit regatta name or link"]);
     if (s.kind) items.push(["pending", ICON.clock, "Move back to Pending"]);
   }
-  items.push(["remove", ICON.trash, "Remove", "pop-danger"]);
+  if (!s.unrecorded && ctx.remove) items.push(["remove", ICON.trash, "Remove", "pop-danger"]);
   menuEl.innerHTML = items.map(([a, icon, label, cls]) => `<button role="menuitem" data-a="${a}"${cls ? ` class="${cls}"` : ""}>${icon}<span>${label}</span></button>`).join("");
   menuEl.addEventListener("click", (e) => {
     const a = e.target.closest("button")?.dataset.a;
@@ -667,6 +725,7 @@ function openMenu(btn, s) {
     e.stopPropagation();
     closeMenu();
     if (a === "remove") ctx.remove(s);
+    else if (a === "delete") ctx.tag.deleteUnrecorded(s);
     else if (a === "edit") ctx.tag.editRegatta(s);
     else ctx.tag.setKind(s, a === "pending" ? null : a);
   });
@@ -717,6 +776,8 @@ function renderPending() {
 }
 
 function renderRecent() {
+  $("add-regatta").hidden = !ctx.tag;
+  $("add-regatta").onclick = () => ctx.tag.addUnrecorded();
   const pend = new Set(ctx.tag ? ctx.sails.filter((s) => !s.kind).map((s) => s.garmin_id) : []);
   const list = ofType(ctx.sails).filter((s) => !pend.has(s.garmin_id));
   $("sessions-none").hidden = list.length > 0;

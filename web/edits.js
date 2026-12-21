@@ -90,6 +90,35 @@ export async function saveRegatta(row) {
   return data;
 }
 
+export async function deleteRegatta(id) {
+  const { error } = await supabase.from("regattas").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  regattas.delete(id);
+}
+
+// Regattas sailed without the watch (they have their own days and place, and
+// no sessions): one stand-in "session" each, with no track, so they show on
+// the calendar, the map, the stats (a day, no hours) and as a card.
+// Its garmin_id is "reg-<id>", so it never clashes with a real one.
+const noon = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+export function withUnrecorded(sails) {
+  const used = new Set(sails.map((s) => s.regatta_id).filter(Boolean));
+  const extra = allRegattas().filter((r) => r.start_date && !used.has(r.id)).map((r) => {
+    const days = [];
+    const last = noon(r.end_date && r.end_date >= r.start_date ? r.end_date : r.start_date);
+    for (let d = noon(r.start_date); d <= last && days.length < 14; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12)) {
+      days.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+    }
+    return {
+      garmin_id: `reg-${r.id}`, unrecorded: true, days, name: r.name, place: r.place || null,
+      center: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
+      start_time: noon(r.start_date).toISOString(), duration_s: 0, distance_m: null,
+      kind: "regatta", regatta_id: r.id,
+    };
+  });
+  return [...sails, ...extra].sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
+}
+
 // ---------- cutting a track ----------
 
 const inCut = (t, cuts) => cuts.some(([a, b]) => t >= a && t <= b);

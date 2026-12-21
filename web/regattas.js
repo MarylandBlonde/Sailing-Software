@@ -4,6 +4,16 @@
 
 import { allRegattas, regattaOf, saveRegatta } from "./edits.js";
 
+// Find a place by name (OpenStreetMap's Nominatim): "Boathouse Row, Philadelphia"
+// -> { lat, lon, label }. null when nothing matches.
+async function findPlace(q) {
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q=${encodeURIComponent(q)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`place search ${res.status}`);
+  const [hit] = await res.json();
+  return hit ? { lat: +hit.lat, lon: +hit.lon, label: hit.display_name } : null;
+}
+
 const F = (form) => form.elements; // the boxes in a form, by name
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -140,5 +150,83 @@ export function editRegatta(id) {
       } catch (ex) { err.textContent = `Couldn't save: ${ex.message}`; }
     });
     F(form).rname.focus();
+  });
+}
+
+// A regatta you sailed without recording it on the watch: name, days, place
+// and TechScore link. Pass an id to change one. Resolves to the saved regatta,
+// or null if cancelled.
+export function unrecordedBox(id = null) {
+  const r = id ? regattaOf(id) : null;
+  return modal(`
+    <h3 id="modal-t">${r ? "Edit regatta" : "Add a regatta"}</h3>
+    <label class="field"><span>Regatta name</span><input name="rname" maxlength="120" autocomplete="off" placeholder="e.g. Drexel Philly Fleet Race"></label>
+    <div class="field-row">
+      <label class="field"><span>First day</span><input name="d1" type="date" required></label>
+      <label class="field"><span>Last day <small>(if 2+ days)</small></span><input name="d2" type="date"></label>
+    </div>
+    <label class="field"><span>About what time? <small>(optional, for the wind)</small></span><input name="t" type="time"></label>
+    <label class="field"><span>Place</span>
+      <span class="place-row"><input name="place" maxlength="160" autocomplete="off" placeholder="e.g. Boathouse Row, Philadelphia"><button type="button" class="btn-plain" data-a="find">Find</button></span>
+      <small class="place-found"></small>
+    </label>
+    <label class="field"><span>TechScore link <small>(optional)</small></span><input name="rlink" type="text" inputmode="url" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="scores.collegesailing.org/…"></label>
+    <p class="form-error" role="alert"></p>
+    <div class="modal-btns"><button type="button" class="btn-plain" data-a="no">Cancel</button><button type="submit" class="btn-primary">Save</button></div>`,
+  (form, done) => {
+    const f = F(form);
+    const err = form.querySelector(".form-error");
+    const found = form.querySelector(".place-found");
+    let spot = r?.lat != null ? { lat: r.lat, lon: r.lon, label: r.place, q: r.place } : null;
+    if (r) {
+      f.rname.value = r.name;
+      f.d1.value = r.start_date || "";
+      f.d2.value = r.end_date && r.end_date !== r.start_date ? r.end_date : "";
+      f.place.value = r.place || "";
+      if (r.sailed_at) {
+        const at = new Date(r.sailed_at);
+        f.t.value = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+      }
+      f.rlink.value = r.techscore_url || "";
+      if (spot) found.textContent = "Pin set on the map.";
+    }
+    async function lookup() {
+      const q = f.place.value.trim();
+      if (!q) { spot = null; found.textContent = ""; return true; }
+      if (spot?.q === q) return true;
+      found.textContent = "Looking…";
+      try {
+        const hit = await findPlace(q);
+        if (!hit) { spot = null; found.textContent = ""; err.textContent = "Couldn't find that place. Try adding the city, like \"Boathouse Row, Philadelphia\"."; return false; }
+        spot = { ...hit, q };
+        found.textContent = `Found: ${hit.label}`;
+        return true;
+      } catch (ex) { found.textContent = ""; err.textContent = `Couldn't look up the place: ${ex.message}`; return false; }
+    }
+    f.place.addEventListener("input", () => { if (spot?.q !== f.place.value.trim()) found.textContent = ""; });
+    form.querySelector('[data-a="find"]').addEventListener("click", () => { err.textContent = ""; lookup(); });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      const name = f.rname.value.trim();
+      if (!name) { err.textContent = "Give the regatta a name."; return f.rname.focus(); }
+      const d1 = f.d1.value, d2 = f.d2.value || d1;
+      if (!d1) { err.textContent = "Pick the first day."; return f.d1.focus(); }
+      if (d2 < d1) { err.textContent = "The last day is before the first day."; return f.d2.focus(); }
+      const link = f.rlink.value.trim();
+      if (link && !cleanLink(link)) { err.textContent = "That TechScore link doesn't look like a web address."; return; }
+      if (!(await lookup())) return;
+      if (f.t.value && !spot) { err.textContent = "Add the place too, so the wind can be looked up there."; return f.place.focus(); }
+      // The time on the first day, in this device's time zone.
+      const sailed_at = f.t.value ? new Date(`${d1}T${f.t.value}`).toISOString() : null;
+      try {
+        const saved = await saveRegatta({
+          ...(r ? { id: r.id } : {}), name, techscore_url: cleanLink(link), start_date: d1, end_date: d2,
+          place: spot ? f.place.value.trim() : null, lat: spot?.lat ?? null, lon: spot?.lon ?? null, sailed_at,
+        });
+        done(saved);
+      } catch (ex) { err.textContent = `Couldn't save the regatta: ${ex.message}`; }
+    });
+    f.rname.focus();
   });
 }

@@ -397,7 +397,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .hover-card .kind-tag { margin-top: 10px; }
 .sessions-none { text-align: left; margin: 0; }
 .pending-box { margin: 0 0 24px; padding: 18px 20px 20px; border-radius: 16px; background: #fff7e6; box-shadow: 0 0 0 1.5px #f2c46d inset; }
-.pending-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.pending-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .pending-head .sessions-title { margin: 0; flex: 1; }
 .pending-count { display: inline-block; min-width: 26px; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #e89a0c; color: #fff; font-size: 15px; text-align: center; vertical-align: 3px; }
 .pending-note { margin: 0 0 14px; font-size: 14px; color: #6b5a33; }
@@ -410,6 +410,21 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pend-btn.pend-regatta { border-color: #1e6b3c; color: #1e6b3c; }
 .pend-btn.pend-regatta:hover, .pend-btn.pend-regatta:focus-visible { background: #e3f1e8; }
 .sess-card.pending .sess-more { bottom: auto; top: 10px; }
+
+/* Regattas sailed without the watch */
+.sessions-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 32px 0 14px; }
+.sessions-head .sessions-title { margin: 0; flex: 1; }
+.add-regatta { color: #1e6b3c; }
+.unrec-map { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #1e6b3c; background: repeating-linear-gradient(135deg, #eef5f0 0 12px, #e5efe8 12px 24px); }
+.unrec-map b { font-size: 14px; font-weight: 600; color: #3d6b4f; }
+.unrec-wx { display: flex; }
+.unrec-link { display: flex; width: fit-content; color: #1e6b3c; font-weight: 600; }
+.sess-card.no-link, .sess-card.no-link .sess-map, .sess-card.no-link .sess-map * { cursor: default !important; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.place-row { display: flex; gap: 8px; }
+.place-row input { flex: 1; min-width: 0; }
+.place-found { color: #3d6b4f; font-size: 12px; overflow-wrap: anywhere; }
+.place-found:empty { display: none; }
 
 /* Regatta boxes (regattas.js) */
 .btn-primary { font: 600 14px system-ui, sans-serif; padding: 9px 18px; border-radius: 8px; border: 0; cursor: pointer; background: #1e6b3c; color: #fff; }
@@ -471,6 +486,8 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .sess-card.pending .sess-more { top: 6px; }
   .pending-box { margin-bottom: 14px; padding: 14px 12px 12px; }
   .pending-head .sessions-title { font-size: 18px; }
+  .sessions-head { margin: 22px 2px 10px; }
+  .unrec-map { height: 150px; }
   .sess-tag { margin: -4px 0 10px; }
 }
 .sess-map.drawing > * { opacity: 0; }
