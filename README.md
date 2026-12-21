@@ -38,7 +38,7 @@ Record a session on a Garmin Instinct 2, and it shows up in the app by itself a 
 
 **Fixing sessions.** With an edit login you can remove something that isn't a session (say, a run) or drag across the timeline to cut a stretch out (like the car ride home). A confirm box comes up first, and you can undo after. Your fixes are kept separately, so later syncs never put them back.
 
-**Sign-in and sharing.** You sign in with a short ID and a password. One ID can have two passwords: a view password that can only look (good for sharing with family) and an edit password that can also remove and cut.
+**Sign-in and sharing.** You sign in with a short ID and a password. One ID can have two passwords: a guest password that can only look (good for sharing with guests) and an edit password that can also remove and cut.
 
 ## How it's built
 
