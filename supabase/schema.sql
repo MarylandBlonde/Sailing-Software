@@ -15,7 +15,7 @@ create table if not exists public.sails (
   north         double precision,
   east          double precision,
   fit_path      text,   -- original file, in the "fit-files" bucket
-  track_path    text,   -- compact track JSON, in the "tracks" bucket
+  track_path    text,   -- packed track (<id>.trk, see sailing/trackfile.py; older ones <id>.json), in the "tracks" bucket
   synced_at     timestamptz not null default now()
 );
 

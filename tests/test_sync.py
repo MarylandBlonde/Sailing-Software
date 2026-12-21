@@ -103,7 +103,8 @@ def test_sync_end_to_end_with_fakes(monkeypatch):
     assert sync_mod.sync(date(2026, 1, 1)) == 1
     assert [r["garmin_id"] for r in rows] == [2]
     assert rows[0]["preview"]["place"] == "Bembe Beach" and rows[0]["preview"]["line"]
-    assert ("fit-files", "2.fit") in uploads and ("tracks", "2.json") in uploads
+    assert ("fit-files", "2.fit") in uploads and ("tracks", "2.trk") in uploads
+    assert rows[0]["track_path"] == "2.trk"
     assert ("private", "garmin_tokens.json") in uploads
 
 

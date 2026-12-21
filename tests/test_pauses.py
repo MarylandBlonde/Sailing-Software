@@ -83,7 +83,11 @@ def test_recalc_rewrites_numbers_and_keeps_weather(monkeypatch):
             edit_updates[gid] = fields
 
     assert recalc(FakeStore()) == 1
-    doc = json.loads(files[("tracks", "7.json")])
+    from sailing.trackfile import unpack_track
+
+    # The old .json track is read, and the session now points at the packed one.
+    assert updates[7]["track_path"] == "7.trk"
+    doc = unpack_track(files[("tracks", "7.trk")])
     assert doc["weather"] == {"wind": {"avg_kn": 5}} and doc["wind_from"] == 4
     assert doc["pauses"] == [] and len(doc["points"]) > 900
     assert round(updates[7]["duration_s"]) == 914
