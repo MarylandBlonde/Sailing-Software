@@ -49,3 +49,22 @@ jobs:
             "redo every sail") python -m sailing.sync --weather-all ;;
             *) python -m sailing.sync ${SINCE:+--since "$SINCE"} ;;
           esac
+      # Session card pictures for the dashboard, drawn here so phones don't
+      # have to. The browser is only installed when a picture is missing.
+      - name: Any card pictures to draw?
+        id: pics
+        env:
+          SUPABASE_URL: https://uahujnbvnoggwlujkssx.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python -m sailing.tile_pictures --check
+      - name: Install the picture browser
+        if: steps.pics.outputs.needed == 'true'
+        run: |
+          pip install ".[pictures]"
+          python -m playwright install --with-deps chromium
+      - name: Draw card pictures
+        if: steps.pics.outputs.needed == 'true'
+        env:
+          SUPABASE_URL: https://uahujnbvnoggwlujkssx.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python -m sailing.tile_pictures

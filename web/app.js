@@ -69,7 +69,7 @@ let dashBuiltFor = null;
 
 function buildDashboard(sails) {
   if (dashBuiltFor !== sails) {
-    renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null, canEdit() ? tagger : null);
+    renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null, canEdit() ? tagger : null, downloadPicture);
     dashBuiltFor = sails;
   } else {
     showAgain();
@@ -302,6 +302,17 @@ document.addEventListener("pointerdown", (e) => {
   const sail = sailsCache.find((s) => String(s.garmin_id) === card.dataset.id);
   if (sail?.track_path && !sail.unrecorded) loadTrack(sail).catch(() => { /* the click shows the error */ });
 }, { passive: true });
+
+// A session card picture the sync drew (in the tracks bucket, see
+// sailing/tile_pictures.py). Asked for once per device; the dashboard keeps it.
+async function downloadPicture(path) {
+  const { data } = await supabase.auth.getSession();
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/authenticated/tracks/${path}`, {
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${data.session?.access_token}` },
+  });
+  if (!res.ok) throw new Error(`picture download failed (${res.status})`);
+  return res.blob();
+}
 
 // Settings page (choices are saved on this phone by basemap.js).
 

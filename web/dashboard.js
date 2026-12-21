@@ -6,6 +6,7 @@
 
 import { lightLayer, cardStyle } from "./basemap.js";
 import { cutPoints, regattaOf } from "./edits.js";
+import { cardView, mercX, mercY, latOf, SERVER_PIC } from "./cardview.js";
 
 const $ = (id) => document.getElementById(id);
 const BOAT = "UMBC FJ"; // fixed for now; there will be a way to change it later
@@ -583,36 +584,6 @@ function showPicture(el, url, line) {
   }
 }
 
-// Where the card's map looks: the same view the card maps have always had
-// (Leaflet's fitBounds with 18 px padding, zoom in quarter steps, at most
-// zoom 18), worked out here so the line can be drawn before the map exists.
-const MAX_LAT = 85.0511287798;
-const mercX = (lon) => (lon + 180) / 360;
-const mercY = (lat) => {
-  const s = Math.sin((Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180);
-  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
-};
-const latOf = (y) => (Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) * 360) / Math.PI - 90;
-
-function cardView(segs, w, h, bounds = null) {
-  let west = Infinity, east = -Infinity, north = -Infinity, south = Infinity;
-  for (const seg of bounds ? [bounds] : segs) for (const [la, lo] of seg) {
-    if (lo < west) west = lo;
-    if (lo > east) east = lo;
-    if (la > north) north = la;
-    if (la < south) south = la;
-  }
-  if (west === Infinity) return { cx: mercX(-76.4), cy: mercY(39), zoom: 10 }; // no track: the usual sailing area
-  const cx = (mercX(west) + mercX(east)) / 2, cy = (mercY(north) + mercY(south)) / 2;
-  const PAD = 18, SNAP = 0.25;
-  let zoom = Math.log2(Math.min((w - 2 * PAD) / ((mercX(east) - mercX(west)) * 256), (h - 2 * PAD) / ((mercY(south) - mercY(north)) * 256)));
-  if (Number.isFinite(zoom)) {
-    zoom = Math.round(zoom / (SNAP / 100)) * (SNAP / 100); // as Leaflet does: within 1% of a step counts as that step
-    zoom = Math.floor(zoom / SNAP) * SNAP;
-  }
-  return { cx, cy, zoom: Math.max(0, Math.min(18, Number.isFinite(zoom) ? zoom : 18)) };
-}
-
 // The smoothed course line in the card's own pixels. A preview line is
 // already smoothed, so it only gets the merging and rounded corners.
 function cardLine(segs, view, w, h, smoothed = false) {
@@ -782,6 +753,10 @@ async function drawCardMap(s, el) {
   const line = cardLine(segs, view, w, h, smoothed);
   showLine(el, line);
 
+  // The sync may have drawn this map already: cut the card's part out of it.
+  const synced = await syncPicture(s, view, w, h);
+  if (synced) return keepPicture(s, el, { key: picKey(s), w, h, line, blob: synced });
+
   let gl;
   try { gl = await getSnapMap(w, h); } catch (e) {
     console.warn("Light map didn't load, using a live card map", e);
@@ -809,10 +784,45 @@ async function drawCardMap(s, el) {
   let blob = null;
   try { blob = await takePicture(gl); } catch (e) { console.warn("Couldn't save the card map as a picture", e); }
   if (!blob) return liveCardMap(el, segs);
-  const rec = { key: picKey(s), w, h, line, blob };
+  keepPicture(s, el, { key: picKey(s), w, h, line, blob });
+}
+
+function keepPicture(s, el, rec) {
   const p = remember(s.garmin_id, rec);
-  if (el.isConnected) showPicture(el, p.url, line);
+  if (el.isConnected) showPicture(el, p.url, rec.line);
   picPut(s.garmin_id, rec);
+}
+
+// The card's map from the picture the sync drew (see SERVER_PIC in
+// cardview.js), as a picture file the size of this card. That picture is
+// centred where the card is and drawn at a typical card's zoom, so this card
+// shows the middle of it, scaled to its own zoom. Null when there isn't one,
+// or it wouldn't cover the card or would look soft: the card is then drawn
+// here as usual.
+async function syncPicture(s, view, w, h) {
+  const pic = preview(s)?.pic;
+  if (!pic?.path || pic.v !== SERVER_PIC.v || !ctx.loadPicture || s.south == null) return null;
+  const scale = 2 ** (view.zoom - pic.z); // card pixels per picture pixel
+  const dpr = window.devicePixelRatio || 1;
+  if (pic.w * scale < w || pic.h * scale < h || (dpr * scale) / pic.dpr > 1.25) return null;
+  try {
+    const img = await createImageBitmap(await ctx.loadPicture(pic.path));
+    const k = img.width / pic.w; // file pixels per picture pixel
+    const sw = (w / scale) * k, sh = (h / scale) * k;
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(w * dpr), height: Math.round(h * dpr) });
+    const g = c.getContext("2d");
+    g.fillStyle = "#f2f3f5"; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+    img.close?.();
+    const encode = (type, q) => new Promise((ok) => c.toBlob(ok, type, q));
+    let blob = await encode("image/webp", 0.85);
+    if (blob?.type !== "image/webp") blob = await encode("image/jpeg", 0.88);
+    return blob && blob.size > 200 ? blob : null;
+  } catch (e) {
+    console.warn("Couldn't use the synced card picture", e);
+    return null;
+  }
 }
 
 // The way cards used to be: a small live map with the line on it. Only used
@@ -1052,8 +1062,9 @@ function renderRecent() {
 // remove(sail): asks and removes it (left out for guest accounts).
 // tag: { setKind(sail, kind), editRegatta(sail), allPractice(sails) } for the
 // edit login, null for guests.
-export function renderDashboard(sails, loadTrack, open, remove = null, tag = null) {
-  ctx = { sails, loadTrack, open, remove, tag };
+// loadPicture(path) -> a card picture the sync drew (a Blob).
+export function renderDashboard(sails, loadTrack, open, remove = null, tag = null, loadPicture = null) {
+  ctx = { sails, loadTrack, open, remove, tag, loadPicture };
   const tsel = $("type-select");
   tsel.value = type;
   tsel.onchange = () => { type = tsel.value; applySeason(season.key); renderRecent(); };

@@ -8,6 +8,7 @@
 - **Practice or regatta.** New sessions wait in a **Pending** box at the top of the dashboard until you mark each one Practice or Regatta (edit login only). A **Type** picker (All / Practice / Regattas) filters the stats, calendar, map and sessions. Regatta days and map pins are dark green.
 - **Regattas.** A regatta has a name and an optional TechScore link, and holds all its sessions, so a two-day regatta stays together. When you mark a session as a regatta, a regatta sailed the same weekend is already picked. Change a session's type, its regatta, or a regatta's name and link from the card's three-dot menu. Needs `supabase/session_types.sql` run once.
 - **Dashboard opens faster, on any phone.** The dashboard shows straight away from the copy saved on your device, then refreshes. Session tiles, map pins, place names and tile weather come from a small preview the sync saves for each session (about 5 KB), instead of downloading every full track. Needs `supabase/session_previews.sql` run once and one sync run with **recalc** ticked.
+- **Session tiles ready on a new phone.** The sync now draws each session tile's map picture itself, so a phone or computer opening the dashboard for the first time just downloads it instead of drawing every map.
 
 ## v3.0 — first full version (December 13, 2026)
 
