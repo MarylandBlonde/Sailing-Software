@@ -100,7 +100,7 @@ try { meta = JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { meta = 
 const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* full or private */ } };
 
 // Until a nearby place name is found, use Garmin's ("Annapolis Sailing" -> "Annapolis").
-const placeOf = (s) => (s.unrecorded ? s.place || "Place not set" : null) || meta[s.garmin_id]?.place || (s.name || "").replace(/\s*Sailing$/i, "") || "Somewhere on the water";
+const placeOf = (s) => meta[s.garmin_id]?.place || (s.unrecorded ? s.place || "Place not set" : null) || (s.name || "").replace(/\s*Sailing$/i, "") || "Somewhere on the water";
 
 // Average of all the GPS points, so the marker sits in the middle of the sail.
 function meanCenter(points) {
@@ -161,7 +161,17 @@ function lookupPlace(s, center, start) {
 
 // Fill in the centre (and place name) for every sail, then put the markers up.
 async function ensureMeta(s) {
-  if (s.unrecorded) return s.center ? { c: s.center } : null; // no track: its pin is the place you typed
+  if (s.unrecorded) {
+    // No track: its pin is the place you typed, named like the other
+    // sessions (the nearest neighbourhood or town, not the street address).
+    if (!s.center) return null;
+    const m = meta[s.garmin_id];
+    if (m?.c?.[0] === s.center[0] && m?.c?.[1] === s.center[1]) { if (!m.place) lookupPlace(s, m.c, null); return m; }
+    meta[s.garmin_id] = { c: s.center }; // new, or moved: look the name up again
+    saveMeta();
+    lookupPlace(s, s.center, null);
+    return meta[s.garmin_id];
+  }
   const m = meta[s.garmin_id];
   if (m?.c) { if (!m.place) lookupPlace(s, m.c, m.st); return m; }
   const t = await track(s);
@@ -653,9 +663,9 @@ function unrecordedCardHTML(s) {
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(first)}</div>
         <div class="sess-date">${when}</div>
-        <div class="sess-sub">${esc(placeOf(s))} · ${esc(when)}</div>
+        <div class="sess-sub"><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span> · ${esc(when)}</div>
         <div class="sess-tag"><span class="kind-tag kind-regatta">Regatta · ${esc(s.name)}</span></div>
-        <div class="sess-line sess-place">${ICON.pin}<span>${esc(placeOf(s))}</span></div>
+        <div class="sess-line sess-place">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
         ${unrecordedWeather(r)}
         ${r?.techscore_url ? `<div class="sess-line unrec-link">Results on TechScore ›</div>` : ""}
         ${ctx.tag ? `<button class="sess-more" aria-label="More for this regatta" aria-haspopup="menu">${ICON.dots}</button>` : ""}
