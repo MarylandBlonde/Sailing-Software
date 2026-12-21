@@ -26,10 +26,64 @@ header h1 { flex: 1; margin: 0; font-size: 18px; font-weight: 600; white-space: 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
-#signin-form { max-width: 360px; margin: 40px auto; padding: 20px; background: var(--card); border-radius: 12px; display: grid; gap: 12px; }
-#signin-form label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
-#signin-form input { font-size: 16px; padding: 10px; border: 1px solid #c9d2db; border-radius: 8px; }
-#signin-form button { font-size: 16px; padding: 12px; border: 0; border-radius: 8px; background: var(--navy); color: #fff; }
+/* Sign-in: full-screen sea with a centred card. */
+#signin-view {
+  position: relative; overflow: auto; align-items: center; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px);
+  background: radial-gradient(120% 80% at 50% 0%, #1f6f9c 0%, #0b3d5c 55%, #072a40 100%);
+}
+.signin-sea { position: absolute; inset: auto 0 0 0; height: 32vh; pointer-events: none; overflow: hidden; }
+.signin-waves { position: absolute; bottom: 0; left: 0; width: 200%; height: 100%; animation: signin-drift 18s linear infinite; }
+.wave-back { fill: rgba(255,255,255,.06); }
+.wave-front { fill: rgba(255,255,255,.09); }
+@keyframes signin-drift { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .signin-waves { animation: none; } }
+
+.signin-card {
+  position: relative; width: 100%; max-width: 380px; margin: auto;
+  padding: 32px 28px 22px; background: var(--card); border-radius: 20px;
+  box-shadow: 0 20px 50px rgba(3,20,32,.45); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+}
+.signin-brand { text-align: center; display: grid; justify-items: center; gap: 4px; margin-bottom: 4px; }
+.signin-logo { width: 64px; height: 64px; margin-bottom: 6px; filter: drop-shadow(0 4px 10px rgba(11,61,92,.3)); }
+.signin-brand h2 { margin: 0; font-size: 26px; font-weight: 700; color: var(--navy); letter-spacing: -.01em; }
+.signin-brand p { margin: 0; font-size: 15px; color: var(--muted); }
+
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.field-box {
+  display: flex; align-items: center; gap: 8px; padding: 0 12px; min-width: 0;
+  border: 1.5px solid #d3dbe3; border-radius: 12px; background: #f8fafc;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.field-box:focus-within { border-color: #1f6f9c; background: #fff; box-shadow: 0 0 0 4px rgba(31,111,156,.15); }
+.field-box > svg { width: 20px; height: 20px; flex: none; color: #8a99a8; }
+.field-box:focus-within > svg { color: #1f6f9c; }
+.field-box input {
+  flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 400; color: var(--text);
+  padding: 13px 0; border: 0; background: none; outline: none;
+}
+.reveal-btn { flex: none; border: 0; background: none; color: #1f6f9c; font-size: 13px; font-weight: 600; padding: 6px 2px; cursor: pointer; }
+
+.signin-submit {
+  margin-top: 4px; font: inherit; font-size: 16px; font-weight: 600; color: #fff;
+  padding: 14px; border: 0; border-radius: 12px; cursor: pointer;
+  background: linear-gradient(180deg, #145a85, #0b3d5c);
+  box-shadow: 0 6px 16px rgba(11,61,92,.3); transition: transform .1s, box-shadow .15s, opacity .15s;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+.signin-submit:hover { box-shadow: 0 8px 22px rgba(11,61,92,.4); }
+.signin-submit:active { transform: translateY(1px); }
+.signin-submit:disabled { opacity: .75; cursor: progress; }
+.signin-submit.busy::before {
+  content: ""; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; animation: signin-spin .7s linear infinite;
+}
+@keyframes signin-spin { to { transform: rotate(360deg); } }
+.signin-card .error { text-align: center; font-size: 14px; min-height: 0; }
+.signin-card .error:empty { display: none; }
+.signin-card.shake { animation: signin-shake .35s; }
+@keyframes signin-shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+.signin-foot { margin: 0; text-align: center; font-size: 13px; color: #8a99a8; }
 .error { color: #b3261e; min-height: 1em; margin: 0; }
 .muted { color: var(--muted); text-align: center; }
 
