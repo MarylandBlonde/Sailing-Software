@@ -1,6 +1,6 @@
 {
-  "name": "Sails",
-  "short_name": "Sails",
+  "name": "MD Sails",
+  "short_name": "MD Sails",
   "description": "My sailing tracks from Garmin",
   "start_url": "./",
   "scope": "./",

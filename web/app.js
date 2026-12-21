@@ -57,7 +57,7 @@ function show(view, title) {
   if (!$("dash-view").hidden && view !== "dash-view") dashScroll = $("dash-view").scrollTop;
   for (const id of ["signin-view", "dash-view", "settings-view", "sail-view"]) $(id).hidden = id !== view;
   // The sail view is a full-screen map with its own floating buttons.
-  document.querySelector("header").hidden = view === "sail-view";
+  document.querySelector("header").hidden = view === "sail-view" || view === "signin-view";
   $("settings-btn").hidden = view !== "dash-view";
   $("settings-back").hidden = view !== "settings-view";
   $("title").textContent = title;
@@ -104,20 +104,38 @@ function idToEmail(id) {
 async function signIn(event) {
   event.preventDefault();
   const form = new FormData(event.target);
+  const submit = $("signin-submit");
   $("signin-error").textContent = "";
+  if (!form.get("id").trim() || !form.get("password")) {
+    $("signin-error").textContent = "Enter your ID and password.";
+    return;
+  }
+  submit.disabled = true;
+  submit.textContent = "Signing in…";
   // One ID, two passwords: the view password signs in to <id>@..., the edit
   // password to the ID's twin account <id>.admin@..., which may remove and
   // cut sessions (see supabase/sail_edits.sql). Try the view one first.
-  const email = idToEmail(form.get("id"));
+  const email = idToEmail(form.get("id").trim());
   const password = form.get("password");
   let { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error?.message === "Invalid login credentials" && email.endsWith(`@${ID_DOMAIN}`)) {
     ({ error } = await supabase.auth.signInWithPassword({ email: email.replace("@", ".admin@"), password }));
   }
+  submit.disabled = false;
+  submit.textContent = "Sign in";
   if (error) {
     $("signin-error").textContent =
       error.message === "Invalid login credentials" ? "Wrong ID or password." : error.message;
   } else route();
+}
+
+function toggleReveal() {
+  const input = $("signin-password"), btn = $("signin-reveal");
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.textContent = show ? "Hide" : "Show";
+  btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  btn.setAttribute("aria-pressed", String(show));
 }
 
 // List of sails
@@ -501,7 +519,7 @@ async function showSail(id) {
 
 async function route() {
   const { data } = await supabase.auth.getSession();
-  if (!data.session) return show("signin-view", "Sails");
+  if (!data.session) return show("signin-view", "MD Sails");
   if (location.hash === "#settings") return showSettings();
   const m = location.hash.match(/^#sail\/(\d+)$/);
   if (m) return showSail(m[1]);
@@ -510,6 +528,7 @@ async function route() {
 
 
 $("signin-form").addEventListener("submit", signIn);
+$("signin-reveal").addEventListener("click", toggleReveal);
 $("back").onclick = () => (location.hash = "");
 $("settings-back").onclick = () => (location.hash = "");
 initSheet();

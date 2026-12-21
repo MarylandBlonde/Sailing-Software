@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b3d5c">
-  <title>Sails</title>
+  <title>MD Sails</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -17,7 +17,7 @@
     <button id="settings-back" class="icon-btn" aria-label="Back to the list of sessions" hidden>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <h1 id="title">Sails</h1>
+    <h1 id="title">MD Sails</h1>
     <a id="settings-btn" class="icon-btn" href="#settings" aria-label="Settings" hidden>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g></svg>
     </a>
@@ -25,11 +25,36 @@
 
   <main>
     <section id="signin-view" hidden>
-      <form id="signin-form">
-        <p>Sign in to see your sails.</p>
-        <label>ID <input type="text" name="id" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
-        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-        <button type="submit">Sign in</button>
+      <svg class="signin-waves" viewBox="0 0 1440 200" preserveAspectRatio="none" aria-hidden="true">
+        <path class="wave-back" d="M0 90 C240 40 480 140 720 90 S1200 40 1440 90 V200 H0Z"/>
+        <path class="wave-front" d="M0 130 C240 90 480 170 720 130 S1200 90 1440 130 V200 H0Z"/>
+      </svg>
+      <form id="signin-form" class="signin-card" novalidate>
+        <div class="signin-brand">
+          <svg class="signin-logo" viewBox="0 0 512 512" aria-hidden="true">
+            <rect width="512" height="512" rx="112" fill="#0b3d5c"/>
+            <path d="M262 96 L262 352 L380 352 Z" fill="#ffffff"/>
+            <path d="M246 140 L246 352 L150 352 Z" fill="#cfe3f0"/>
+            <path d="M120 372 H392 L360 412 H152 Z" fill="#f2a541"/>
+          </svg>
+          <h2>MD Sails</h2>
+        </div>
+        <label class="field">
+          <span>ID</span>
+          <span class="field-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></g></svg>
+            <input type="text" name="id" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Your ID" required>
+          </span>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <span class="field-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></g></svg>
+            <input type="password" name="password" id="signin-password" autocomplete="current-password" placeholder="Password" required>
+            <button type="button" id="signin-reveal" class="reveal-btn" aria-label="Show password" aria-pressed="false">Show</button>
+          </span>
+        </label>
+        <button type="submit" id="signin-submit" class="signin-submit">Sign in</button>
         <p id="signin-error" class="error" role="alert"></p>
       </form>
     </section>
@@ -70,7 +95,7 @@
           <p id="sessions-none" class="muted sessions-none" hidden></p>
           <div id="sessions" class="sessions"></div>
           <p class="map-credit">Maps &copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</p>
-          <p class="app-version dash-version">Sails v3</p>
+          <p class="app-version dash-version">MD Sails v3</p>
         </div>
       </div>
     </section>
@@ -110,7 +135,7 @@
           </div>
           <button id="signout" class="setting-option danger">Sign out</button>
         </div>
-        <p class="app-version">Sails v3</p>
+        <p class="app-version">MD Sails v3</p>
       </div>
     </section>
 
