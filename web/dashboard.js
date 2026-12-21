@@ -115,6 +115,11 @@ function meanCenter(points) {
   return n ? [la / n, lo / n] : null;
 }
 
+// The small preview the sync saves with each session (sailing/preview.py):
+// course line, centre, start, wind, air and place name. Not used for a
+// session you've cut, since the cut changes the line and the centre.
+const preview = (s) => (s.preview?.v === 1 && !s.cuts?.length ? s.preview : null);
+
 // Tracks: download each once, a few at a time. When several are waiting, the
 // one for whatever is closest to the screen goes next (so the cards you've
 // scrolled to come first), and nothing more starts while the dashboard is
@@ -223,6 +228,17 @@ async function ensureMeta(s, el = null) {
     return meta[s.garmin_id];
   }
   const m = meta[s.garmin_id];
+  const pv = preview(s);
+  if (pv?.center) {
+    // The sync worked these out already (see sailing/preview.py): no track
+    // download, and no place lookup unless the sync couldn't find a name.
+    const moved = m?.c?.[0] !== pv.center[0] || m?.c?.[1] !== pv.center[1];
+    const place = pv.place || (moved ? null : m?.place) || null;
+    meta[s.garmin_id] = { ...m, c: pv.center, st: pv.start, place };
+    if (moved || place !== m?.place) saveMeta();
+    if (!place) lookupPlace(s, pv.center, pv.start);
+    return meta[s.garmin_id];
+  }
   if (m?.c) { if (!m.place) lookupPlace(s, m.c, m.st); return m; }
   const t = await track(s, el);
   const pts = cutPoints(t.points || [], s.cuts);
@@ -492,6 +508,20 @@ function remember(id, rec) {
   return p;
 }
 
+// The course line for a card. From the preview when there is one (already
+// smoothed by the sync, and framed by the session's saved bounds, so the
+// card looks just as it does when drawn from the full track); otherwise
+// from the downloaded track.
+async function cardSegs(s, el) {
+  const pv = preview(s);
+  if (pv?.line?.length) {
+    const bounds = s.south != null ? [[s.south, s.west], [s.north, s.east]] : null;
+    return { segs: pv.line, smoothed: true, bounds };
+  }
+  const t = await track(s, el);
+  return { segs: trackSegments(cutPoints(t.points, s.cuts)), smoothed: false, bounds: null };
+}
+
 function trackSegments(points) {
   const segs = [];
   let seg = [], prev = null;
@@ -548,9 +578,9 @@ const mercY = (lat) => {
 };
 const latOf = (y) => (Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) * 360) / Math.PI - 90;
 
-function cardView(segs, w, h) {
+function cardView(segs, w, h, bounds = null) {
   let west = Infinity, east = -Infinity, north = -Infinity, south = Infinity;
-  for (const seg of segs) for (const [la, lo] of seg) {
+  for (const seg of bounds ? [bounds] : segs) for (const [la, lo] of seg) {
     if (lo < west) west = lo;
     if (lo > east) east = lo;
     if (la > north) north = la;
@@ -567,18 +597,18 @@ function cardView(segs, w, h) {
   return { cx, cy, zoom: Math.max(0, Math.min(18, Number.isFinite(zoom) ? zoom : 18)) };
 }
 
-// The smoothed course line in the card's own pixels.
-function cardLine(segs, view, w, h) {
+// The smoothed course line in the card's own pixels. A preview line is
+// already smoothed, so it only gets the merging and rounded corners.
+function cardLine(segs, view, w, h, smoothed = false) {
   const k = 256 * 2 ** view.zoom;
   const px = segs.map((seg) => seg.map(([la, lo]) => ({ x: (mercX(lo) - view.cx) * k + w / 2, y: (mercY(la) - view.cy) * k + h / 2 })));
-  return { w, h, d: smoothPath(px) };
+  return { w, h, d: smoothPath(px, smoothed ? 0 : 4) };
 }
 
 // Turns screen points into a smooth SVG path: each point is averaged with its
 // neighbours (about 9 seconds of track), points closer than ~1.5 px are merged,
 // and the corners are rounded with curves through the midpoints.
-function smoothPath(segments) {
-  const R = 4; // neighbours on each side to average with
+function smoothPath(segments, R = 4) { // R: neighbours on each side to average with
   let d = "";
   for (const pts of segments) {
     if (!pts.length) continue;
@@ -617,11 +647,10 @@ function queueCardMap(s, el) {
     }
     // Not drawn yet: show the course line as soon as its track is here,
     // and line the card up for its map picture.
-    track(s, el).then((t) => {
+    cardSegs(s, el).then(({ segs, smoothed, bounds }) => {
       const w = el.clientWidth, h = el.clientHeight;
       if (!el.isConnected || !w || !h) return;
-      const segs = trackSegments(cutPoints(t.points, s.cuts));
-      showLine(el, cardLine(segs, cardView(segs, w, h), w, h));
+      showLine(el, cardLine(segs, cardView(segs, w, h, bounds), w, h, smoothed));
     }).catch(() => {});
     snapQueue.push([s, el]);
     if (!snapping) drainSnaps();
@@ -729,13 +758,12 @@ async function takePicture(gl) {
 }
 
 async function drawCardMap(s, el) {
-  const t = await track(s, el);
-  const segs = trackSegments(cutPoints(t.points, s.cuts));
+  const { segs, smoothed, bounds } = await cardSegs(s, el);
   const w = el.clientWidth, h = el.clientHeight;
   if (!el.isConnected) return;
   if (!w || !h) { snapQueue.push([s, el]); return; } // hidden meanwhile: later
-  const view = cardView(segs, w, h);
-  const line = cardLine(segs, view, w, h);
+  const view = cardView(segs, w, h, bounds);
+  const line = cardLine(segs, view, w, h, smoothed);
   showLine(el, line);
 
   let gl;
@@ -794,6 +822,8 @@ function fillWeather(s, card) {
     card.querySelector(".sx-wind").textContent = w != null ? `${Math.round(w)} kts` : "–";
     card.querySelector(".sx-temp").textContent = f != null ? `${Math.round(f)}°F` : "–";
   };
+  const pv = s.preview?.v === 1 ? s.preview : null; // cuts don't change the weather
+  if (pv && (pv.wind_kn != null || pv.air_f != null)) return put(pv.wind_kn, pv.air_f);
   const m = meta[s.garmin_id];
   // (No weather yet? Look again next time: the sync may add it later.)
   if (m?.wx?.some((v) => v != null)) return put(...m.wx);
