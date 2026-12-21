@@ -44,15 +44,15 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .signin-logo { width: 64px; height: 64px; margin-bottom: 6px; }
 .signin-brand h2 { margin: 0; font-size: 26px; font-weight: 700; color: var(--navy); letter-spacing: -.01em; }
 
-.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.field-box {
+.signin-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.signin-box {
   display: flex; align-items: center; gap: 8px; padding: 0 12px; min-width: 0;
   border: 1.5px solid #d3dbe3; border-radius: 12px; background: #f8fafc;
 }
-.field-box:focus-within { border-color: #1f6f9c; background: #fff; box-shadow: 0 0 0 4px rgba(31,111,156,.15); }
-.field-box > svg { width: 20px; height: 20px; flex: none; color: #8a99a8; }
-.field-box:focus-within > svg { color: #1f6f9c; }
-.field-box input {
+.signin-box:focus-within { border-color: #1f6f9c; background: #fff; box-shadow: 0 0 0 4px rgba(31,111,156,.15); }
+.signin-box > svg { width: 20px; height: 20px; flex: none; color: #8a99a8; }
+.signin-box:focus-within > svg { color: #1f6f9c; }
+.signin-box input {
   flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 400; color: var(--text);
   padding: 13px 0; border: 0; background: none; outline: none;
 }
