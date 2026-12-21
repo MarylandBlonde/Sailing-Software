@@ -6,6 +6,7 @@ Run by the scheduled GitHub Action, or by hand:
     python -m sailing.sync --since 2024-01-01
     python -m sailing.sync --weather    # add wind and weather to older sails
     python -m sailing.sync --recalc     # re-read saved .fit files (e.g. to leave out pauses)
+                                        # and save each session's dashboard preview
 
 Needs these environment variables (GitHub secrets in the Action):
     GARMIN_EMAIL, GARMIN_PASSWORD, SUPABASE_URL, SUPABASE_SECRET_KEY
@@ -23,6 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from .fit_reader import Sail, TrackPoint, find_pauses, haversine_m, read_sail
 from .maneuvers import detect_maneuvers
+from .preview import session_preview
 from .speed import max_sustained_kn
 from .supabase_store import SupabaseStore
 
@@ -222,8 +224,14 @@ def sync(since: date) -> int:
                 log.warning("Sail %s has no GPS points, skipping", garmin_id)
                 continue
             store.upload("fit-files", f"{garmin_id}.fit", fit, "application/octet-stream")
-            store.upload("tracks", f"{garmin_id}.json", track_json(sail, weather_extras(sail.points)), "application/json")
-            store.upsert_sail(sail_row(garmin_id, activity, sail))
+            data = track_json(sail, weather_extras(sail.points))
+            store.upload("tracks", f"{garmin_id}.json", data, "application/json")
+            row = sail_row(garmin_id, activity, sail)
+            try:
+                row["preview"] = session_preview(json.loads(data))
+            except Exception:
+                log.exception("Couldn't make the preview for %s; the dashboard will use the full track", garmin_id)
+            store.upsert_sail(row)
             added += 1
             log.info("Saved sail %s (%s, %s)", garmin_id, activity.get("activityName"), sail.start_time)
         except Exception:
@@ -285,12 +293,21 @@ def fix_max_speed(store: SupabaseStore, row: dict, doc: dict) -> None:
         log.info("Max speed for %s: %.2f -> %.2f kn", row["garmin_id"], row.get("max_speed_kn") or 0, best)
 
 
+def save_preview(store: SupabaseStore, garmin_id: int, doc: dict, old: dict | None) -> None:
+    """Save the small preview the dashboard draws from. Never raises."""
+    try:
+        store.update_sail(garmin_id, {"preview": session_preview(doc, old)})
+    except Exception:
+        log.exception("Couldn't save the preview for %s", garmin_id)
+
+
 def refresh_weather(redo_all: bool = False) -> int:
     """Add wind and weather to sails saved before this feature existed."""
     for name in ("SUPABASE_URL", "SUPABASE_SECRET_KEY"):
         if not os.environ.get(name):
             raise SystemExit(f"Missing setting: {name}")
     store = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+    previews = store.sail_previews()
     done = 0
     for row in store.list_sails("garmin_id,name,track_path,max_speed_kn"):
         path = row.get("track_path")
@@ -300,12 +317,15 @@ def refresh_weather(redo_all: bool = False) -> int:
         doc = json.loads(raw)
         fix_max_speed(store, row, doc)
         if doc.get("weather") and not redo_all:
+            if store.preview_column and int(row["garmin_id"]) not in previews:
+                save_preview(store, int(row["garmin_id"]), doc, None)
             continue
         points = points_from_track(doc)
         if not points:
             continue
         doc.update(weather_extras(points))
         store.upload("tracks", path, json.dumps(doc, separators=(",", ":")).encode(), "application/json")
+        save_preview(store, int(row["garmin_id"]), doc, previews.get(int(row["garmin_id"])))
         wind = (doc["weather"] or {}).get("wind") or {}
         log.info(
             "Weather for %s (%s): wind %s kn from %s, %d maneuvers",
@@ -357,13 +377,15 @@ def stats_after_cuts(row: dict, doc: dict, cuts: list) -> dict:
 def recalc(store: SupabaseStore | None = None) -> int:
     """Re-read every saved .fit file with today's rules, e.g. to leave out
     pauses (time on the dock or the coach boat). Keeps the saved weather
-    and your cuts; redoes the numbers that depend on them."""
+    and your cuts; redoes the numbers that depend on them, and the session's
+    dashboard preview."""
     if store is None:
         for name in ("SUPABASE_URL", "SUPABASE_SECRET_KEY"):
             if not os.environ.get(name):
                 raise SystemExit(f"Missing setting: {name}")
         store = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
     edits = {int(e["garmin_id"]): e for e in store.list_edits()}
+    previews = store.sail_previews()
     done = 0
     for row in store.list_sails("garmin_id,name,fit_path,track_path,duration_s"):
         gid = int(row["garmin_id"])
@@ -389,6 +411,7 @@ def recalc(store: SupabaseStore | None = None) -> int:
                 "max_speed_kn": max_sustained_kn(sail.points),
             }
             store.update_sail(gid, numbers)
+            save_preview(store, gid, json.loads(data), previews.get(gid))
             edit = edits.get(gid)
             if edit and edit.get("cuts"):
                 store.update_edit(gid, stats_after_cuts(numbers, json.loads(data), edit["cuts"]))
