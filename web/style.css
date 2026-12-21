@@ -394,7 +394,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .kind-practice { background: #eef0f3; color: #4a5562; }
 .kind-regatta { background: #e3f1e8; color: #1e6b3c; }
 .sess-tag { margin: 6px 44px 2px 0; }
-.hover-card .kind-tag { margin-top: 10px; }
+.hover-card .kind-tag { margin-top: 10px; white-space: normal; overflow: visible; }
 .sessions-none { text-align: left; margin: 0; }
 .pending-box { margin: 0 0 24px; padding: 18px 20px 20px; border-radius: 16px; background: #fff7e6; box-shadow: 0 0 0 1.5px #f2c46d inset; }
 .pending-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -415,10 +415,11 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sessions-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 32px 0 14px; }
 .sessions-head .sessions-title { margin: 0; flex: 1; }
 .add-regatta { color: #1e6b3c; }
-.unrec-map { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #1e6b3c; background: repeating-linear-gradient(135deg, #eef5f0 0 12px, #e5efe8 12px 24px); }
+.unrec-map { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #1e6b3c; background: #e8f2eb; }
 .unrec-map b { font-size: 14px; font-weight: 600; color: #3d6b4f; }
 .unrec-wx { display: flex; }
-.unrec-link { display: flex; width: fit-content; color: #1e6b3c; font-weight: 600; }
+.unrec-link { display: flex; width: fit-content; margin-top: 6px; color: #1e6b3c; font-weight: 600; text-decoration: none; }
+.unrec-link:hover { text-decoration: underline; }
 .sess-card.no-link, .sess-card.no-link .sess-map, .sess-card.no-link .sess-map * { cursor: default !important; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
 .place-row { display: flex; gap: 8px; }

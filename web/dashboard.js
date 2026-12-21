@@ -44,7 +44,6 @@ const ICON = {
   wind: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8h10.5a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12h15.5a2.5 2.5 0 1 1-2.5 2.5"/><path d="M3 16h7"/></g></svg>`,
   temp: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6"/></g></svg>`,
   flag: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></g></svg>`,
-  trophyBig: `<svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></g></svg>`,
   trophy: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></g></svg>`,
   pencil: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></g></svg>`,
   ruler: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4" stroke-linecap="round"/></g></svg>`,
@@ -93,6 +92,12 @@ function tagHTML(s) {
   return "";
 }
 
+// Regattas: " – Drexel" after the place, when the regatta has a host school.
+const hostOf = (s) => {
+  const h = s.kind === "regatta" ? regattaOf(s.regatta_id)?.host : null;
+  return h ? ` – ${esc(h)}` : "";
+};
+
 // ---------- place names and sail centres (saved on this computer) ----------
 
 const META_KEY = "sails.meta.v1";
@@ -101,7 +106,7 @@ try { meta = JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { meta = 
 const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* full or private */ } };
 
 // Until a nearby place name is found, use Garmin's ("Annapolis Sailing" -> "Annapolis").
-const placeOf = (s) => (s.unrecorded ? s.place || "Place not set" : null) || meta[s.garmin_id]?.place || (s.name || "").replace(/\s*Sailing$/i, "") || "Somewhere on the water";
+const placeOf = (s) => meta[s.garmin_id]?.place || (s.unrecorded ? s.place || "Place not set" : null) || (s.name || "").replace(/\s*Sailing$/i, "") || "Somewhere on the water";
 
 // Average of all the GPS points, so the marker sits in the middle of the sail.
 function meanCenter(points) {
@@ -162,7 +167,17 @@ function lookupPlace(s, center, start) {
 
 // Fill in the centre (and place name) for every sail, then put the markers up.
 async function ensureMeta(s) {
-  if (s.unrecorded) return s.center ? { c: s.center } : null; // no track: its pin is the place you typed
+  if (s.unrecorded) {
+    // No track: its pin is the place you typed, named like the other
+    // sessions (the nearest neighbourhood or town, not the street address).
+    if (!s.center) return null;
+    const m = meta[s.garmin_id];
+    if (m?.c?.[0] === s.center[0] && m?.c?.[1] === s.center[1]) { if (!m.place) lookupPlace(s, m.c, null); return m; }
+    meta[s.garmin_id] = { c: s.center }; // new, or moved: look the name up again
+    saveMeta();
+    lookupPlace(s, s.center, null);
+    return meta[s.garmin_id];
+  }
   const m = meta[s.garmin_id];
   if (m?.c) { if (!m.place) lookupPlace(s, m.c, m.st); return m; }
   const t = await track(s);
@@ -181,9 +196,9 @@ async function ensureMeta(s) {
 let hoverTimer = null;
 function sailCardHTML(s) {
   const d = startOf(s);
-  return `<div class="hc-title">${s.unrecorded ? esc(s.name) : ymd(d)}</div>
+  return `<div class="hc-title">${ymd(d)}</div>
     <div class="hc-line hc-muted">${longDate(d)}</div>
-    <div class="hc-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+    <div class="hc-line">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
     <div class="hc-line">${ICON.clock}<span>${s.unrecorded ? "No track recorded" : dur(s.duration_s)}</span></div>
     <span class="boat-chip">${BOAT}</span>${s.kind ? ` ${tagHTML(s)}` : ""}`;
 }
@@ -611,9 +626,9 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(d)}</div>
         <div class="sess-date">${longDate(d)}</div>
-        <div class="sess-sub"><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span> · ${dayDate(d)}</div>
+        <div class="sess-sub"><span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span> · ${dayDate(d)}</div>
         ${tagHTML(s) ? `<div class="sess-tag">${tagHTML(s)}</div>` : ""}
-        <div class="sess-line sess-place">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+        <div class="sess-line sess-place">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
         <div class="sess-row">
           <span class="sess-line">${ICON.clock}<span>${dur(s.duration_s)}</span></span>
           <span class="sess-line">${ICON.ruler}<span>${nm(s.distance_m)}</span></span>
@@ -625,6 +640,7 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
           <div><span title="Wind" aria-label="Wind">${ICON.wind}</span><b class="sx-wind">…</b></div>
           <div><span title="Air temperature" aria-label="Air temperature">${ICON.temp}</span><b class="sx-temp">…</b></div>
         </div>
+        ${resultsLink(s)}
         ${ctx.remove ? `<button class="sess-more" aria-label="More for this session" aria-haspopup="menu">${ICON.dots}</button>` : ""}
         ${pending ? `<div class="pend-btns"><button class="pend-btn" data-kind="practice">Practice</button><button class="pend-btn pend-regatta" data-kind="regatta">Regatta</button></div>` : ""}
       </div>
@@ -633,13 +649,20 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
   for (const card of box.querySelectorAll(".sess-card")) {
     const s = sails.find((x) => String(x.garmin_id) === card.dataset.id);
     if (s.unrecorded) { wireUnrecorded(card, s); continue; }
-    card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .pend-btns")) ctx.open(s); });
+    card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .pend-btns, .unrec-link")) ctx.open(s); });
     for (const b of card.querySelectorAll(".pend-btn")) b.addEventListener("click", (e) => { e.stopPropagation(); ctx.tag.setKind(s, b.dataset.kind); });
     card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
     card.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === card) ctx.open(s); });
     fillWeather(s, card);
     queueCardMap(s, card.querySelector(".sess-map"));
   }
+}
+
+// "Results on TechScore" on every regatta card whose regatta has a link.
+// (The card itself opens the session; only this line opens TechScore.)
+function resultsLink(s) {
+  const url = s.kind === "regatta" ? regattaOf(s.regatta_id)?.techscore_url : null;
+  return url ? `<a class="sess-line unrec-link" href="${esc(url)}" target="_blank" rel="noopener">Results on TechScore ›</a>` : "";
 }
 
 // A regatta sailed without the watch: no map, just its name, days and place.
@@ -650,15 +673,15 @@ function unrecordedCardHTML(s) {
   const last = new Date(`${s.days[s.days.length - 1]}T12:00:00`);
   const when = s.days.length > 1 ? `${shortDate(first)} – ${longDate(last)}` : longDate(first);
   return `<article class="sess-card unrec-card" data-id="${s.garmin_id}" tabindex="0" aria-label="${esc(s.name)}, no track recorded">
-      <div class="sess-map unrec-map"><span>${ICON.trophyBig}</span><b>No track recorded</b></div>
+      <div class="sess-map unrec-map"><b>No track recorded</b></div>
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(first)}</div>
         <div class="sess-date">${when}</div>
-        <div class="sess-sub">${esc(placeOf(s))} · ${esc(when)}</div>
+        <div class="sess-sub"><span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span> · ${esc(when)}</div>
         <div class="sess-tag"><span class="kind-tag kind-regatta">Regatta · ${esc(s.name)}</span></div>
-        <div class="sess-line sess-place">${ICON.pin}<span>${esc(placeOf(s))}</span></div>
+        <div class="sess-line sess-place">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
         ${unrecordedWeather(r)}
-        ${r?.techscore_url ? `<div class="sess-line unrec-link">Results on TechScore ›</div>` : ""}
+        ${resultsLink(s)}
         ${ctx.tag ? `<button class="sess-more" aria-label="More for this regatta" aria-haspopup="menu">${ICON.dots}</button>` : ""}
       </div>
     </article>`;
@@ -682,7 +705,7 @@ function wireUnrecorded(card, s) {
   const url = regattaOf(s.regatta_id)?.techscore_url;
   const go = () => { if (url) window.open(url, "_blank", "noopener"); };
   if (!url) card.classList.add("no-link");
-  card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more")) go(); });
+  card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .unrec-link")) go(); });
   card.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === card) go(); });
   card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
 }

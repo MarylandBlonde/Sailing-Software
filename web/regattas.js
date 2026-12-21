@@ -62,8 +62,17 @@ function modal(html, onReady) {
   });
 }
 
-const fieldsHTML = `
+// Host schools you've used before, offered as a dropdown on the host box
+// (you can still type a new one).
+function hostOptions() {
+  const hosts = [...new Set(allRegattas().map((r) => (r.host || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const esc = (v) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<datalist id="host-list">${hosts.map((h) => `<option value="${esc(h)}"></option>`).join("")}</datalist>`;
+}
+
+const fieldsHTML = () => `
   <label class="field"><span>Regatta name</span><input name="rname" maxlength="120" autocomplete="off" placeholder="e.g. MAISA Fall Dinghy Champs"></label>
+  <label class="field"><span>Host school <small>(optional)</small></span><input name="rhost" maxlength="40" autocomplete="off" list="host-list" placeholder="e.g. Drexel, UD, WAC">${hostOptions()}</label>
   <label class="field"><span>TechScore link <small>(optional)</small></span><input name="rlink" type="text" inputmode="url" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="scores.collegesailing.org/…"></label>`;
 
 // Which regatta is this session part of? Regattas sailed the same day or the
@@ -95,7 +104,7 @@ export function pickRegatta(sail, sails) {
         <input type="radio" name="reg" value="new"${chosen === "new" ? " checked" : ""}>
         <span><b>New regatta</b></span>
       </label>
-      <div class="new-fields"${chosen === "new" ? "" : " hidden"}>${fieldsHTML}</div>
+      <div class="new-fields"${chosen === "new" ? "" : " hidden"}>${fieldsHTML()}</div>
     </div>
     <p class="form-error" role="alert"></p>
     <div class="modal-btns"><button type="button" class="btn-plain" data-a="no">Cancel</button><button type="submit" class="btn-primary">Save</button></div>`,
@@ -117,7 +126,7 @@ export function pickRegatta(sail, sails) {
       const link = F(form).rlink.value.trim();
       if (link && !cleanLink(link)) { err.textContent = "That TechScore link doesn't look like a web address."; return; }
       try {
-        const r = await saveRegatta({ name, techscore_url: cleanLink(link) });
+        const r = await saveRegatta({ name, host: F(form).rhost.value.trim() || null, techscore_url: cleanLink(link) });
         done(r.id);
       } catch (ex) { err.textContent = `Couldn't save the regatta: ${ex.message}`; }
     });
@@ -131,12 +140,13 @@ export function editRegatta(id) {
   if (!r) return Promise.resolve(false);
   return modal(`
     <h3 id="modal-t">Edit regatta</h3>
-    ${fieldsHTML}
+    ${fieldsHTML()}
     <p class="form-error" role="alert"></p>
     <div class="modal-btns"><button type="button" class="btn-plain" data-a="no">Cancel</button><button type="submit" class="btn-primary">Save</button></div>`,
   (form, done) => {
     F(form).rname.value = r.name;
     F(form).rlink.value = r.techscore_url || "";
+    F(form).rhost.value = r.host || "";
     const err = form.querySelector(".form-error");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -145,7 +155,7 @@ export function editRegatta(id) {
       const link = F(form).rlink.value.trim();
       if (link && !cleanLink(link)) { err.textContent = "That TechScore link doesn't look like a web address."; return; }
       try {
-        await saveRegatta({ id, name, techscore_url: cleanLink(link) });
+        await saveRegatta({ id, name, host: F(form).rhost.value.trim() || null, techscore_url: cleanLink(link) });
         done(true);
       } catch (ex) { err.textContent = `Couldn't save: ${ex.message}`; }
     });
@@ -170,7 +180,8 @@ export function unrecordedBox(id = null) {
       <span class="place-row"><input name="place" maxlength="160" autocomplete="off" placeholder="e.g. Boathouse Row, Philadelphia"><button type="button" class="btn-plain" data-a="find">Find</button></span>
       <small class="place-found"></small>
     </label>
-    <label class="field"><span>TechScore link <small>(optional)</small></span><input name="rlink" type="text" inputmode="url" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="scores.collegesailing.org/…"></label>
+    <label class="field"><span>Host school <small>(optional)</small></span><input name="rhost" maxlength="40" autocomplete="off" list="host-list" placeholder="e.g. Drexel, UD, WAC">${hostOptions()}</label>
+  <label class="field"><span>TechScore link <small>(optional)</small></span><input name="rlink" type="text" inputmode="url" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="scores.collegesailing.org/…"></label>
     <p class="form-error" role="alert"></p>
     <div class="modal-btns"><button type="button" class="btn-plain" data-a="no">Cancel</button><button type="submit" class="btn-primary">Save</button></div>`,
   (form, done) => {
@@ -188,6 +199,7 @@ export function unrecordedBox(id = null) {
         f.t.value = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
       }
       f.rlink.value = r.techscore_url || "";
+      f.rhost.value = r.host || "";
       if (spot) found.textContent = "Pin set on the map.";
     }
     async function lookup() {
@@ -221,7 +233,7 @@ export function unrecordedBox(id = null) {
       const sailed_at = f.t.value ? new Date(`${d1}T${f.t.value}`).toISOString() : null;
       try {
         const saved = await saveRegatta({
-          ...(r ? { id: r.id } : {}), name, techscore_url: cleanLink(link), start_date: d1, end_date: d2,
+          ...(r ? { id: r.id } : {}), name, host: f.rhost.value.trim() || null, techscore_url: cleanLink(link), start_date: d1, end_date: d2,
           place: spot ? f.place.value.trim() : null, lat: spot?.lat ?? null, lon: spot?.lon ?? null, sailed_at,
         });
         done(saved);
