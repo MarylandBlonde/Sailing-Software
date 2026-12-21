@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Regattas without a watch track.** "+ Add a regatta without a track" on the dashboard adds a regatta by name, days, place (found by name) and optional TechScore link. It shows as dark green days on the calendar, a dark green pin on the map, and a "No track recorded" card. Give it about one time and the sync fills in the wind and weather for that hour at that place. It counts toward days sailing, not hours. Needs `supabase/session_types.sql` run again.
+- **Regattas without a watch track.** "Add Non-Tracked Session" on the dashboard adds a regatta by name, days, place (found by name) and optional TechScore link. It shows as dark green days on the calendar, a dark green pin on the map, and a "No track recorded" card. Give it about one time and the sync fills in the wind and weather for that hour at that place. It counts toward days sailing, not hours. Needs `supabase/session_types.sql` run again.
 - **Practice or regatta.** New sessions wait in a **Pending** box at the top of the dashboard until you mark each one Practice or Regatta (edit login only). A **Type** picker (All / Practice / Regattas) filters the stats, calendar, map and sessions. Regatta days and map pins are dark green.
 - **Regattas.** A regatta has a name and an optional TechScore link, and holds all its sessions, so a two-day regatta stays together. When you mark a session as a regatta, a regatta sailed the same weekend is already picked. Change a session's type, its regatta, or a regatta's name and link from the card's three-dot menu. Needs `supabase/session_types.sql` run once.
 
