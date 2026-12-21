@@ -8,7 +8,7 @@
 -- ones whose address ends in .admin@mdsails.pages.dev.
 --
 -- One ID, two passwords. In Authentication -> Users:
---   andrey@mdsails.pages.dev        view password  -> can look, can't change
+--   andrey@mdsails.pages.dev        guest password -> can look, can't change
 --   andrey.admin@mdsails.pages.dev  edit password  -> can also remove and cut
 -- In the app you always type the ID "Andrey"; the password picks which one.
 
