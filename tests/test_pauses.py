@@ -51,7 +51,10 @@ def test_stats_after_cuts_skips_paused_time():
     assert 0 < out["distance_m"] < 1000
 
 
-def test_recalc_rewrites_numbers_and_keeps_weather():
+def test_recalc_rewrites_numbers_and_keeps_weather(monkeypatch):
+    from sailing import preview as preview_mod
+
+    monkeypatch.setattr(preview_mod, "place_name", lambda *a, **k: "Annapolis")
     fit = SAMPLE.read_bytes()
     old_track = {"points": [], "weather": {"wind": {"avg_kn": 5}}, "wind_from": 4, "wind_from_source": "measured"}
     files = {("fit-files", "7.fit"): fit, ("tracks", "7.json"): json.dumps(old_track).encode()}
@@ -70,8 +73,11 @@ def test_recalc_rewrites_numbers_and_keeps_weather():
         def upload(self, bucket, path, data, content_type):
             files[(bucket, path)] = data
 
+        def sail_previews(self):
+            return {}
+
         def update_sail(self, gid, fields):
-            updates[gid] = fields
+            updates.setdefault(gid, {}).update(fields)
 
         def update_edit(self, gid, fields):
             edit_updates[gid] = fields
@@ -82,3 +88,4 @@ def test_recalc_rewrites_numbers_and_keeps_weather():
     assert doc["pauses"] == [] and len(doc["points"]) > 900
     assert round(updates[7]["duration_s"]) == 914
     assert 850 < edit_updates[7]["duration_s"] < 860  # 914 s minus the 60 s cut
+    assert updates[7]["preview"]["wind_kn"] == 5 and updates[7]["preview"]["place"] == "Annapolis"
