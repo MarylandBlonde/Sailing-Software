@@ -92,6 +92,12 @@ function tagHTML(s) {
   return "";
 }
 
+// Regattas: " – Drexel" after the place, when the regatta has a host school.
+const hostOf = (s) => {
+  const h = s.kind === "regatta" ? regattaOf(s.regatta_id)?.host : null;
+  return h ? ` – ${esc(h)}` : "";
+};
+
 // ---------- place names and sail centres (saved on this computer) ----------
 
 const META_KEY = "sails.meta.v1";
@@ -192,7 +198,7 @@ function sailCardHTML(s) {
   const d = startOf(s);
   return `<div class="hc-title">${ymd(d)}</div>
     <div class="hc-line hc-muted">${longDate(d)}</div>
-    <div class="hc-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+    <div class="hc-line">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
     <div class="hc-line">${ICON.clock}<span>${s.unrecorded ? "No track recorded" : dur(s.duration_s)}</span></div>
     <span class="boat-chip">${BOAT}</span>${s.kind ? ` ${tagHTML(s)}` : ""}`;
 }
@@ -620,9 +626,9 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(d)}</div>
         <div class="sess-date">${longDate(d)}</div>
-        <div class="sess-sub"><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span> · ${dayDate(d)}</div>
+        <div class="sess-sub"><span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span> · ${dayDate(d)}</div>
         ${tagHTML(s) ? `<div class="sess-tag">${tagHTML(s)}</div>` : ""}
-        <div class="sess-line sess-place">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+        <div class="sess-line sess-place">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
         <div class="sess-row">
           <span class="sess-line">${ICON.clock}<span>${dur(s.duration_s)}</span></span>
           <span class="sess-line">${ICON.ruler}<span>${nm(s.distance_m)}</span></span>
@@ -671,9 +677,9 @@ function unrecordedCardHTML(s) {
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(first)}</div>
         <div class="sess-date">${when}</div>
-        <div class="sess-sub"><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span> · ${esc(when)}</div>
+        <div class="sess-sub"><span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span> · ${esc(when)}</div>
         <div class="sess-tag"><span class="kind-tag kind-regatta">Regatta · ${esc(s.name)}</span></div>
-        <div class="sess-line sess-place">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
+        <div class="sess-line sess-place">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
         ${unrecordedWeather(r)}
         ${resultsLink(s)}
         ${ctx.tag ? `<button class="sess-more" aria-label="More for this regatta" aria-haspopup="menu">${ICON.dots}</button>` : ""}

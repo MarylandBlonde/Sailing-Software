@@ -22,6 +22,8 @@ create table if not exists public.regattas (
   created_at     timestamptz not null default now()
 );
 
+alter table public.regattas add column if not exists host text;  -- host school, e.g. Drexel, UD, WAC
+
 -- Only for a regatta with no watch track:
 alter table public.regattas add column if not exists start_date date;
 alter table public.regattas add column if not exists end_date   date;
