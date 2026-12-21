@@ -26,12 +26,15 @@ header h1 { flex: 1; margin: 0; font-size: 18px; font-weight: 600; white-space: 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
-/* Sign-in: plain navy page with a centred card. */
+/* Sign-in: navy page, still waves, centred card. */
 #signin-view {
   position: relative; overflow: auto; align-items: center; justify-content: center;
   padding: calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px);
   background: var(--navy);
 }
+.signin-waves { position: absolute; left: 0; bottom: 0; width: 100%; height: 28vh; pointer-events: none; }
+.wave-back { fill: rgba(255,255,255,.06); }
+.wave-front { fill: rgba(255,255,255,.09); }
 .signin-card {
   position: relative; width: 100%; max-width: 380px; margin: auto;
   padding: 32px 28px 22px; background: var(--card); border-radius: 20px;

@@ -459,7 +459,7 @@ async function showSail(id) {
 
 async function route() {
   const { data } = await supabase.auth.getSession();
-  if (!data.session) return show("signin-view", "Sails");
+  if (!data.session) return show("signin-view", "MD Sails");
   if (location.hash === "#settings") return showSettings();
   const m = location.hash.match(/^#sail\/(\d+)$/);
   if (m) return showSail(m[1]);
