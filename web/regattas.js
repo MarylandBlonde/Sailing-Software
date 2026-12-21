@@ -160,13 +160,12 @@ export function unrecordedBox(id = null) {
   const r = id ? regattaOf(id) : null;
   return modal(`
     <h3 id="modal-t">${r ? "Edit regatta" : "Add a regatta"}</h3>
-    <p>For a regatta you sailed without recording it on your watch. It shows on the calendar and map with no track.</p>
     <label class="field"><span>Regatta name</span><input name="rname" maxlength="120" autocomplete="off" placeholder="e.g. Drexel Philly Fleet Race"></label>
     <div class="field-row">
       <label class="field"><span>First day</span><input name="d1" type="date" required></label>
       <label class="field"><span>Last day <small>(if 2+ days)</small></span><input name="d2" type="date"></label>
     </div>
-    <label class="field"><span>About what time? <small>(optional: gets the wind and weather for then)</small></span><input name="t" type="time"></label>
+    <label class="field"><span>About what time? <small>(optional, for the wind)</small></span><input name="t" type="time"></label>
     <label class="field"><span>Place</span>
       <span class="place-row"><input name="place" maxlength="160" autocomplete="off" placeholder="e.g. Boathouse Row, Philadelphia"><button type="button" class="btn-plain" data-a="find">Find</button></span>
       <small class="place-found"></small>
