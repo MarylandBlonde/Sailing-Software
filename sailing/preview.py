@@ -7,8 +7,9 @@ per session). It holds:
     v        format version (1)
     line     the course as segments of [lat, lon] points, split where the
              recording stops for more than 10 s (pauses), smoothed over about
-             9 seconds and then simplified to about 3 m of detail. At tile
-             size one pixel is about 7 m, so it looks the same as the full track.
+             9 seconds and then simplified to about 3 m of detail (finer for
+             small sessions). At tile size one pixel is about 7 m, so it looks
+             the same as the full track.
     center   average of all GPS points, where the overview pin goes
     start    first GPS point
     wind_kn  average wind (kn) and
@@ -104,9 +105,24 @@ def simplify(seg: list[tuple[float, float]], tol_m: float = TOLERANCE_M) -> list
     return [p for p, k in zip(seg, keep) if k]
 
 
+def tolerance_m(points: list) -> float:
+    """About 3 m for a normal session. A small one (a short practice drill)
+    fills the card at a closer zoom, where 3 m would show as corners, so it
+    keeps finer detail: about a quarter of a card pixel, never under 0.5 m."""
+    gps = [(p[1], p[2]) for p in points if p[1] is not None and p[2] is not None]
+    if not gps:
+        return TOLERANCE_M
+    lats, lons = [p[0] for p in gps], [p[1] for p in gps]
+    ky = 111_320.0
+    kx = ky * math.cos(math.radians((min(lats) + max(lats)) / 2))
+    extent = max((max(lats) - min(lats)) * ky, (max(lons) - min(lons)) * kx)
+    return max(0.5, min(TOLERANCE_M, extent / 1500))
+
+
 def preview_line(points: list) -> list[list[list[float]]]:
+    tol = tolerance_m(points)
     return [
-        [[round(la, 5), round(lo, 5)] for la, lo in simplify(smooth(seg))]
+        [[round(la, 5), round(lo, 5)] for la, lo in simplify(smooth(seg), tol)]
         for seg in segments(points)
     ]
 

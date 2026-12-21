@@ -33,6 +33,14 @@ def test_simplify_straight_line_to_two_points_and_keeps_corners():
     assert line[-1] in out and len(out) == 3
 
 
+def test_small_sessions_keep_finer_detail():
+    from sailing.preview import tolerance_m
+
+    tiny = [[i, 38.9 + i * 1e-6, -76.4] for i in range(100)]  # about 11 m across
+    big = [[i, 38.9 + i * 1e-3, -76.4] for i in range(100)]   # about 11 km across
+    assert tolerance_m(tiny) == 0.5 and tolerance_m(big) == 3.0
+
+
 def test_sample_preview_is_small_and_matches_the_track():
     doc = sample_doc()
     asked = []
