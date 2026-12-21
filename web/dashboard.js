@@ -185,7 +185,7 @@ function sailCardHTML(s) {
     <div class="hc-line hc-muted">${longDate(d)}</div>
     <div class="hc-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
     <div class="hc-line">${ICON.clock}<span>${s.unrecorded ? "No track recorded" : dur(s.duration_s)}</span></div>
-    <span class="boat-chip">${BOAT}</span>${s.kind ? ` ${tagHTML(s)}` : ""}`;
+    <span class="boat-chip">${BOAT}</span>${s.unrecorded ? ` <span class="kind-tag kind-regatta">Regatta</span>` : s.kind ? ` ${tagHTML(s)}` : ""}`;
 }
 
 function showHover(target, html) {
