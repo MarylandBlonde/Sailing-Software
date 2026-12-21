@@ -98,3 +98,28 @@ def test_store_saves_without_preview_until_column_exists():
     assert sent == [{"garmin_id": 1, "preview": {"v": 1}}, {"garmin_id": 1}]
     store.upsert_sail({"garmin_id": 2, "preview": {"v": 1}})
     assert sent[-1] == {"garmin_id": 2} and len(sent) == 3  # doesn't try again
+
+
+def test_preview_keeps_card_picture_while_course_is_unchanged():
+    doc = sample_doc()
+    first = session_preview(doc, get_json=lambda u, q: {"address": {"town": "Annapolis"}})
+    first["pic"] = {"v": 1, "path": "pics/1.webp"}
+    assert session_preview(doc, old=first)["pic"] == first["pic"]
+    moved = dict(first, line=[[[0, 0], [1, 1]]])
+    assert "pic" not in session_preview(doc, old=moved, get_json=lambda u, q: {})
+
+
+def test_card_pictures_missing_and_settings_from_the_app():
+    from sailing.tile_pictures import missing, server_pic
+
+    pic = server_pic()
+    assert pic["v"] >= 1 and pic["w"] > pic["refW"] and pic["h"] > pic["refH"]
+    box = {"south": 1, "west": 1, "north": 2, "east": 2}
+    rows = [
+        {"garmin_id": 1, **box, "preview": {"v": 1}},
+        {"garmin_id": 2, **box, "preview": {"v": 1, "pic": {"v": pic["v"]}}},
+        {"garmin_id": 3, **box, "preview": {"v": 1, "pic": {"v": pic["v"] - 1}}},
+        {"garmin_id": 4, **box, "preview": None},
+        {"garmin_id": 5, **box, "south": None, "preview": {"v": 1}},
+    ]
+    assert [r["garmin_id"] for r in missing(rows, pic["v"])] == [1, 3]

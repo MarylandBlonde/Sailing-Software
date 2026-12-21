@@ -189,12 +189,18 @@ def session_preview(doc: dict, old: dict | None = None, get_json=None) -> dict:
         place = old["place"]
     elif center:
         place = place_name(center, start, get_json)
-    return {
+    line = preview_line(points)
+    out = {
         "v": 1,
-        "line": preview_line(points),
+        "line": line,
         "center": center,
         "start": start,
         "wind_kn": (weather.get("wind") or {}).get("avg_kn"),
         "air_f": (weather.get("air") or {}).get("f"),
         "place": place,
     }
+    # The card picture the sync drew (sailing/tile_pictures.py) still fits
+    # while the course hasn't changed.
+    if old and old.get("pic") and old.get("line") == line:
+        out["pic"] = old["pic"]
+    return out
