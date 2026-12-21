@@ -416,12 +416,28 @@ window.addEventListener("resize", sizeCalendar);
 
 // ---------- overview map ----------
 
+// Runs fn once el is on screen, after the browser has
+// painted. Hidden (another view showing), it waits until shown.
+function whenOnScreen(el, fn) {
+  const later = () => requestAnimationFrame(() => setTimeout(fn, 0));
+  if (!("IntersectionObserver" in window)) return later();
+  const io = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    io.disconnect();
+    later();
+  }, { rootMargin: "100% 0px" });
+  io.observe(el);
+}
+
 async function renderOverview(sails) {
   if (!overview) {
     overview = L.map("overview-map", { zoomControl: true, maxZoom: 18, worldCopyJump: true });
     overview.attributionControl.setPrefix(false);
     overview.setView([39, -76.4], 8);
-    lightLayer().then((l) => l.addTo(overview));
+    // The map background needs the 1 MB MapLibre library. Start it only once
+    // the page has drawn and the map is on screen: on a phone it sits
+    // below the numbers and calendar. Pins don't wait for it.
+    whenOnScreen($("overview-map"), () => lightLayer().then((l) => l.addTo(overview)));
     markerLayer = L.layerGroup().addTo(overview);
     overview.on("movestart", hideHover);
   }
