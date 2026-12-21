@@ -3,7 +3,8 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
-import { isEditor, initEdits, applyEdits, editOf, saveEdit, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
+import { pickRegatta, editRegatta } from "./regattas.js";
+import { isEditor, initEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
 
 // Phones and desktops both get the v2 dashboard (style.css lays it out
 // one column on a phone).
@@ -70,7 +71,7 @@ async function showDashboard() {
   try {
     const sails = await loadSails();
     if (dashBuiltFor !== sails) {
-      renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null);
+      renderDashboard(sails, loadTrack, (s) => (location.hash = `#sail/${s.garmin_id}`), canEdit() ? removeSail : null, canEdit() ? tagger : null);
       dashBuiltFor = sails;
     } else {
       showAgain();
@@ -372,6 +373,59 @@ async function removeSail(s) {
   });
 }
 
+// Practice or regatta. kind null puts a session back in Pending.
+async function setKind(s, kind) {
+  const before = editOf(s.garmin_id) || {};
+  const undoTo = { kind: before.kind || null, regatta_id: before.regatta_id || null };
+  let regatta_id = null;
+  if (kind === "regatta") {
+    regatta_id = await pickRegatta(s, sailsCache || []);
+    if (!regatta_id) return; // cancelled
+  }
+  try {
+    await saveEdit(s.garmin_id, { kind, regatta_id });
+  } catch (e) { return toast(`Couldn't save it: ${e.message}`); }
+  refreshSails();
+  await showDashboard();
+  const day = ymd(new Date(s.start_time));
+  const what = kind === "practice" ? "practice" : kind === "regatta" ? regattaOf(regatta_id)?.name || "regatta" : "Pending";
+  toast(kind ? `${day} marked as ${what}` : `${day} moved back to Pending`, async () => {
+    await saveEdit(s.garmin_id, undoTo);
+    refreshSails();
+    showDashboard();
+  });
+}
+
+async function allPractice(list) {
+  const ok = await confirmBox({
+    title: `Mark all ${list.length} as practice?`,
+    text: "Every session in Pending becomes a practice. You can still change any of them to a regatta from its card's menu.",
+    ok: "Mark all",
+  });
+  if (!ok) return;
+  const ids = list.map((s) => s.garmin_id);
+  try {
+    await saveEdits(ids, { kind: "practice", regatta_id: null });
+  } catch (e) { return toast(`Couldn't save it: ${e.message}`); }
+  refreshSails();
+  await showDashboard();
+  toast(`${ids.length} sessions marked as practice`, async () => {
+    await saveEdits(ids, { kind: null, regatta_id: null });
+    refreshSails();
+    showDashboard();
+  });
+}
+
+async function changeRegatta(s) {
+  if (await editRegatta(s.regatta_id)) {
+    refreshSails();
+    await showDashboard();
+    toast("Regatta saved");
+  }
+}
+
+const tagger = { setKind, allPractice, editRegatta: changeRegatta };
+
 const fmtCut = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);
 
 let current = null; // the sail on screen: { id, raw track }
@@ -411,6 +465,12 @@ async function showSail(id) {
   if (!sail) return showDashboard();
   show("sail-view", sail.name || "Sail");
   $("sail-date").textContent = ymd(new Date(sail.start_time));
+  if (sail.kind) {
+    // A small Practice / Regatta tag beside the date (names are your own text).
+    const tag = Object.assign(document.createElement("span"), { className: `kind-tag kind-${sail.kind}` });
+    tag.textContent = sail.kind === "practice" ? "Practice" : regattaOf(sail.regatta_id)?.name || "Regatta";
+    $("sail-date").append(tag);
+  }
   $("sail-stats").innerHTML = `<div class="stats-msg">Loading track…</div>`;
   $("timeline").replaceChildren();
   setSheet(false);

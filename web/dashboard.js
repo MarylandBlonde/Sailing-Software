@@ -5,15 +5,16 @@
 // when you come back from a sail. On a phone, style.css stacks it in one column.
 
 import { lightLayer } from "./basemap.js";
-import { cutPoints } from "./edits.js";
+import { cutPoints, regattaOf } from "./edits.js";
 
 const $ = (id) => document.getElementById(id);
 const BOAT = "UMBC FJ"; // fixed for now; there will be a way to change it later
 const PINK = "#e83ec8";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-let ctx = null;          // { sails, loadTrack, open, remove }
+let ctx = null;          // { sails, loadTrack, open, remove, tag }
 let season = null;       // the picked season { key, label, start, end }
+let type = "all";        // the picked type: all, practice or regatta
 let overview = null;     // Leaflet map
 let markerLayer = null;
 
@@ -42,6 +43,9 @@ const ICON = {
   boat: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e8f0fc"/><path d="M12.6 4.5v10h5.2z" fill="#2f7fe6"/><path d="M11.4 7v7.5H7.2z" fill="#7fb0f0"/><path d="M5.5 16h13l-1.8 2.6H7.3z" fill="#1b2733"/></svg>`,
   wind: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8h10.5a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12h15.5a2.5 2.5 0 1 1-2.5 2.5"/><path d="M3 16h7"/></g></svg>`,
   temp: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6"/></g></svg>`,
+  flag: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></g></svg>`,
+  trophy: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></g></svg>`,
+  pencil: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></g></svg>`,
   ruler: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4" stroke-linecap="round"/></g></svg>`,
 };
 
@@ -69,6 +73,20 @@ const inSeason = (s, o) => {
   const d = startOf(s);
   return d >= o.start && d < new Date(o.end.getFullYear(), o.end.getMonth(), o.end.getDate() + 1);
 };
+
+// ---------- practice or regatta ----------
+
+const ofType = (sails) => (type === "all" ? sails : sails.filter((s) => s.kind === type));
+
+// The small tag on a card: "Practice", or "Regatta" with the regatta's name.
+function tagHTML(s) {
+  if (s.kind === "practice") return `<span class="kind-tag kind-practice">Practice</span>`;
+  if (s.kind === "regatta") {
+    const name = regattaOf(s.regatta_id)?.name;
+    return `<span class="kind-tag kind-regatta">Regatta${name ? ` · ${esc(name)}` : ""}</span>`;
+  }
+  return "";
+}
 
 // ---------- place names and sail centres (saved on this computer) ----------
 
@@ -161,7 +179,7 @@ function sailCardHTML(s) {
     <div class="hc-line hc-muted">${longDate(d)}</div>
     <div class="hc-line">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
     <div class="hc-line">${ICON.clock}<span>${dur(s.duration_s)}</span></div>
-    <span class="boat-chip">${BOAT}</span>`;
+    <span class="boat-chip">${BOAT}</span>${s.kind ? ` ${tagHTML(s)}` : ""}`;
 }
 
 function showHover(target, html) {
@@ -260,7 +278,8 @@ function calendarGrid(first, last, byDay) {
       if (d < first || d > last) continue;
       const k = ymd(d);
       const sailed = byDay.has(k);
-      cells.push(`<button class="cal-cell${sailed ? " sailed" : ""}" style="grid-column:${w + 2};grid-row:${dow + 2}" data-day="${k}"${sailed ? "" : ' tabindex="-1"'} aria-label="${esc(shortDate(d))}${sailed ? ", sailed" : ""}"></button>`);
+      const regatta = sailed && byDay.get(k).some((x) => x.kind === "regatta"); // dark green
+      cells.push(`<button class="cal-cell${sailed ? " sailed" : ""}${regatta ? " regatta" : ""}" style="grid-column:${w + 2};grid-row:${dow + 2}" data-day="${k}"${sailed ? "" : ' tabindex="-1"'} aria-label="${esc(shortDate(d))}${sailed ? (regatta ? ", regatta" : ", sailed") : ""}"></button>`);
     }
   }
   return `<div class="calendar" style="--weeks:${weeks}">${cells.join("")}</div>`;
@@ -333,7 +352,7 @@ async function renderOverview(sails) {
     let m;
     try { m = await ensureMeta(s); } catch (e) { console.warn("Track didn't load", e); return; }
     if (!m?.c || season.key !== mine) return;
-    const icon = L.divIcon({ className: "sail-pin", html: "<span></span>", iconSize: [34, 34] });
+    const icon = L.divIcon({ className: s.kind === "regatta" ? "sail-pin regatta" : "sail-pin", html: "<span></span>", iconSize: [34, 34] });
     const mk = L.marker(m.c, { icon, keyboard: true, alt: ymd(startOf(s)), riseOnHover: true }).addTo(markerLayer);
     mk.on("mouseover", () => showHover(mk.getElement(), sailCardHTML(s)));
     mk.on("mouseout", hideHover);
@@ -573,16 +592,17 @@ function fillWeather(s, card) {
 // One card per session. Desktop shows the map on top with a few lines under
 // it; a phone shows one full-width card: date, place and day, a row of
 // numbers (duration, average and top speed, wind, air), then the map.
-function renderSessions(sails) {
-  const box = $("sessions");
+// Pending cards (not yet marked practice or regatta) also get two buttons.
+function renderSessions(sails, box = $("sessions"), pending = false) {
   box.innerHTML = sails.map((s) => {
     const d = startOf(s);
-    return `<article class="sess-card" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the session on ${ymd(d)}">
+    return `<article class="sess-card${pending ? " pending" : ""}" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the session on ${ymd(d)}">
       <div class="sess-map"></div>
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(d)}</div>
         <div class="sess-date">${longDate(d)}</div>
         <div class="sess-sub"><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span> · ${dayDate(d)}</div>
+        ${tagHTML(s) ? `<div class="sess-tag">${tagHTML(s)}</div>` : ""}
         <div class="sess-line sess-place">${ICON.pin}<span data-place="${s.garmin_id}">${esc(placeOf(s))}</span></div>
         <div class="sess-row">
           <span class="sess-line">${ICON.clock}<span>${dur(s.duration_s)}</span></span>
@@ -596,20 +616,23 @@ function renderSessions(sails) {
           <div><span title="Air temperature" aria-label="Air temperature">${ICON.temp}</span><b class="sx-temp">…</b></div>
         </div>
         ${ctx.remove ? `<button class="sess-more" aria-label="More for this session" aria-haspopup="menu">${ICON.dots}</button>` : ""}
+        ${pending ? `<div class="pend-btns"><button class="pend-btn" data-kind="practice">Practice</button><button class="pend-btn pend-regatta" data-kind="regatta">Regatta</button></div>` : ""}
       </div>
     </article>`;
   }).join("");
   for (const card of box.querySelectorAll(".sess-card")) {
     const s = sails.find((x) => String(x.garmin_id) === card.dataset.id);
-    card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more")) ctx.open(s); });
+    card.addEventListener("click", (e) => { if (!e.target.closest(".sess-more, .pend-btns")) ctx.open(s); });
+    for (const b of card.querySelectorAll(".pend-btn")) b.addEventListener("click", (e) => { e.stopPropagation(); ctx.tag.setKind(s, b.dataset.kind); });
     card.querySelector(".sess-more")?.addEventListener("click", (e) => { e.stopPropagation(); openMenu(e.currentTarget, s); });
-    card.addEventListener("keydown", (e) => { if (e.key === "Enter") ctx.open(s); });
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === card) ctx.open(s); });
     fillWeather(s, card);
     queueCardMap(s, card.querySelector(".sess-map"));
   }
 }
 
-// The little menu behind each card's three dots. Just Remove for now.
+// The little menu behind each card's three dots: change practice / regatta,
+// edit the regatta, remove.
 let menuEl = null;
 function closeMenu() {
   if (!menuEl) return;
@@ -629,8 +652,24 @@ function openMenu(btn, s) {
   menuEl.className = "pop-menu";
   menuEl.dataset.id = s.garmin_id;
   menuEl.setAttribute("role", "menu");
-  menuEl.innerHTML = `<button role="menuitem" class="pop-danger">${ICON.trash}<span>Remove</span></button>`;
-  menuEl.querySelector("button").onclick = (e) => { e.stopPropagation(); closeMenu(); ctx.remove(s); };
+  const items = [];
+  if (ctx.tag) {
+    if (s.kind !== "practice") items.push(["practice", ICON.flag, "Mark as practice"]);
+    items.push(["regatta", ICON.trophy, s.kind === "regatta" ? "Change regatta" : "Mark as regatta"]);
+    if (s.kind === "regatta" && regattaOf(s.regatta_id)) items.push(["edit", ICON.pencil, "Edit regatta name or link"]);
+    if (s.kind) items.push(["pending", ICON.clock, "Move back to Pending"]);
+  }
+  items.push(["remove", ICON.trash, "Remove", "pop-danger"]);
+  menuEl.innerHTML = items.map(([a, icon, label, cls]) => `<button role="menuitem" data-a="${a}"${cls ? ` class="${cls}"` : ""}>${icon}<span>${label}</span></button>`).join("");
+  menuEl.addEventListener("click", (e) => {
+    const a = e.target.closest("button")?.dataset.a;
+    if (!a) return;
+    e.stopPropagation();
+    closeMenu();
+    if (a === "remove") ctx.remove(s);
+    else if (a === "edit") ctx.tag.editRegatta(s);
+    else ctx.tag.setKind(s, a === "pending" ? null : a);
+  });
   document.body.append(menuEl);
   const r = btn.getBoundingClientRect();
   const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
@@ -658,16 +697,42 @@ function applySeason(key) {
   season = opts.find((o) => o.key === key) || opts[opts.length - 1];
   $("dash-title").textContent = `${season.label} Performance Log`;
   $("season-select").value = season.key;
-  const inS = ctx.sails.filter((s) => inSeason(s, season));
+  const inS = ofType(ctx.sails).filter((s) => inSeason(s, season));
   renderStats(inS);
   renderCalendar(inS);
   renderOverview(inS);
 }
 
+// Pending: new sessions waiting for you to mark them practice or regatta
+// (edit login only). Everyone else sees them with the rest, without a tag.
+function renderPending() {
+  const list = ctx.tag ? ctx.sails.filter((s) => !s.kind) : [];
+  $("pending").hidden = !list.length;
+  $("pending-count").textContent = list.length;
+  $("pending-all").hidden = list.length < 2;
+  $("pending-all").onclick = () => ctx.tag.allPractice(list);
+  if (list.length) renderSessions(list, $("pending-cards"), true);
+  else $("pending-cards").replaceChildren();
+  return list;
+}
+
+function renderRecent() {
+  const pend = new Set(ctx.tag ? ctx.sails.filter((s) => !s.kind).map((s) => s.garmin_id) : []);
+  const list = ofType(ctx.sails).filter((s) => !pend.has(s.garmin_id));
+  $("sessions-none").hidden = list.length > 0;
+  $("sessions-none").textContent = type === "practice" ? "No practice sessions yet." : type === "regatta" ? "No regatta sessions yet." : "Nothing here yet: mark the sessions above as practice or regatta.";
+  renderSessions(list);
+}
+
 // sails: newest first. loadTrack(sail) -> track JSON. open(sail) shows it.
 // remove(sail): asks and removes it (left out for guest accounts).
-export function renderDashboard(sails, loadTrack, open, remove = null) {
-  ctx = { sails, loadTrack, open, remove };
+// tag: { setKind(sail, kind), editRegatta(sail), allPractice(sails) } for the
+// edit login, null for guests.
+export function renderDashboard(sails, loadTrack, open, remove = null, tag = null) {
+  ctx = { sails, loadTrack, open, remove, tag };
+  const tsel = $("type-select");
+  tsel.value = type;
+  tsel.onchange = () => { type = tsel.value; applySeason(season.key); renderRecent(); };
   const opts = seasonOptions(sails);
   const sel = $("season-select");
   sel.innerHTML = opts.map((o) => `<option value="${o.key}">${esc(o.label)}</option>`).join("");
@@ -679,7 +744,8 @@ export function renderDashboard(sails, loadTrack, open, remove = null) {
   // or stay on the one you picked when the dashboard is rebuilt.
   const keep = season && opts.some((o) => o.key === season.key) ? season.key : null;
   applySeason(keep || seasonsFor(startOf(sails[0]))[0].key);
-  renderSessions(sails);
+  renderPending();
+  renderRecent();
 }
 
 // Coming back from a sail: maps that were hidden need to re-measure.
