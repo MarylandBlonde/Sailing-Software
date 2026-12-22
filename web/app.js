@@ -886,4 +886,23 @@ $("signout").onclick = async () => {
 window.addEventListener("hashchange", route);
 route();
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+if ("serviceWorker" in navigator) keepUpToDate();
+
+// The app opens from this device's saved copy (sw.js). When a new version has
+// been saved, switch to it: right away if you haven't touched anything yet,
+// otherwise the next time you leave the app.
+async function keepUpToDate() {
+  const sw = navigator.serviceWorker;
+  let touched = false, waiting = false;
+  for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => { touched = true; }, { capture: true, once: true });
+  const busy = () => document.querySelector(".modal, .race-foot"); // a box is open, or races are being fixed
+  if (sw.controller) sw.addEventListener("controllerchange", () => {
+    if (touched) waiting = true;
+    else location.reload();
+  }, { once: true });
+  const reg = await sw.register("sw.js");
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) reg.update().catch(() => {}); // left open for days: look for a new version
+    else if (waiting && !busy()) location.reload();
+  });
+}

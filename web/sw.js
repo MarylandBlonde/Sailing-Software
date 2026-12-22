@@ -1,14 +1,14 @@
 // Makes the app open fast and work offline, and makes it installable.
 //
 // App files: served straight from this device's cache, then refreshed from the
-// network in the background, so a new release shows up on the next open.
+// network in the background, and the app (app.js) switches over once a new release is saved.
 // Bumping CACHE below installs a fresh full copy of the app files at once.
 //
 // Libraries (vendor/): their file names carry the version, so a saved copy
 // never goes stale. They are kept across releases and only fetched once.
 //
 // Data (sessions, tracks, map tiles, weather) always comes from the network.
-const CACHE = "sails-shell-v42";
+const CACHE = "sails-shell-v43";
 const VENDOR = "sails-vendor-v1";
 const SHELL = ["./", "index.html", "style.css", "app.js", "timeline.js", "weather.js", "basemap.js", "dashboard.js", "cardview.js", "edits.js", "races.js", "regattas.js", "regatta-races.js", "config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
 // Needed for the first screen; MapLibre (1 MB) is saved the first time a map uses it.
