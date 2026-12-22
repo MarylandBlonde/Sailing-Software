@@ -26,7 +26,7 @@ from . import techscore
 from .fit_reader import Sail, TrackPoint, find_pauses, haversine_m, read_sail
 from .maneuvers import detect_maneuvers
 from .preview import session_preview
-from .speed import max_sustained_kn
+from .speed import max_sustained_kn, smooth_speeds
 from .supabase_store import SupabaseStore
 from .trackfile import CONTENT_TYPE as TRACK_TYPE, pack_track, track_path, unpack_track
 
@@ -420,7 +420,7 @@ def _overlap(a: float, b: float, c: float, d: float) -> float:
 
 
 def stats_after_cuts(row: dict, doc: dict, cuts: list) -> dict:
-    """A session's time, distance and average speed with your cuts left out.
+    """A session's time, distance, average and max speed with your cuts left out.
 
     Same sums as statsAfterCuts in web/edits.js (keep them in step): paused
     time inside a cut isn't taken off twice, and the jump across a pause
@@ -451,7 +451,37 @@ def stats_after_cuts(row: dict, doc: dict, cuts: list) -> dict:
     duration_s = max(0.0, orig_dur - cut_s)
     distance_m = max(0.0, orig_dist - (cut_m * orig_dist / all_m if all_m else 0))
     avg = distance_m / duration_s * 3600 / 1852 if duration_s else 0
-    return {"duration_s": duration_s, "distance_m": distance_m, "avg_speed_kn": avg}
+    return {"duration_s": duration_s, "distance_m": distance_m, "avg_speed_kn": avg, "max_speed_kn": max_after_cuts(doc, cuts)}
+
+
+def max_after_cuts(doc: dict, cuts: list) -> float | None:
+    kept = [p for p in doc["points"] if not any(a <= p[0] <= b for a, b in cuts)]
+    return max(smooth_speeds([p[0] for p in kept], [p[3] for p in kept]), default=None)
+
+
+def cut_max_speeds(store=None) -> int:
+    """Fill in the max speed of sessions you cut before the app saved it.
+    Never raises: the sync carries on without it."""
+    done = 0
+    try:
+        store = store or SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+        edits = store.list_edits()
+        if edits and "max_speed_kn" not in edits[0]:
+            log.warning("Tiles still count cut stretches in Max. Run supabase/cut_max_speed.sql once in Supabase's SQL editor.")
+            return 0
+        todo = {int(e["garmin_id"]): e["cuts"] for e in edits if e.get("cuts") and e["max_speed_kn"] is None}
+        rows = store.list_sails("garmin_id,track_path") if todo else []
+        for row in rows:
+            gid = int(row["garmin_id"])
+            raw = gid in todo and row.get("track_path") and store.download("tracks", row["track_path"])
+            best = raw and max_after_cuts(unpack_track(raw), todo[gid])
+            if best:
+                store.update_edit(gid, {"max_speed_kn": best})
+                log.info("Max speed after cuts for %s: %.1f kn", gid, best)
+                done += 1
+    except Exception:
+        log.exception("Couldn't work out max speeds after cuts")
+    return done
 
 
 def recalc(store: SupabaseStore | None = None) -> int:
@@ -494,7 +524,10 @@ def recalc(store: SupabaseStore | None = None) -> int:
             save_preview(store, gid, doc, previews.get(gid))
             edit = edits.get(gid)
             if edit and edit.get("cuts"):
-                store.update_edit(gid, stats_after_cuts(numbers, doc, edit["cuts"]))
+                stats = stats_after_cuts(numbers, doc, edit["cuts"])
+                if "max_speed_kn" not in edit:  # supabase/cut_max_speed.sql not run yet
+                    stats.pop("max_speed_kn", None)
+                store.update_edit(gid, stats)
             paused = sum((b - a).total_seconds() for a, b in sail.pauses)
             log.info(
                 "Recalculated %s (%s): %d pause(s), %.0f min paused; time %.0f -> %.0f min",
@@ -543,6 +576,8 @@ def main() -> None:
             regatta_weather()
             # Your finishes, for regattas with a TechScore link.
             regatta_results()
+            # Max speed of sessions you cut before the app saved it.
+            cut_max_speeds()
 
 
 if __name__ == "__main__":
