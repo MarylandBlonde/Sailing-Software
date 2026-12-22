@@ -91,8 +91,8 @@ function findLegs(up, minM) {
 // on the water. Then one tack hardly seems to go upwind, and a race seems to
 // start only after the first tack. So for each race: take the wind from your
 // own tacks, and go back from the first beat to where you started sailing it.
-// The finish is the same the other way round: follow the last leg to where you
-// stopped sailing it, before any reaching about for the next start.
+// The race ends when you cross the line again. A race that ends going downwind
+// finishes at the line it started from, and the start says where that is.
 
 const BEAT_S = 240;     // look at this much of the first beat
 const BACK_S = 180;     // the start is at most this long before the guess
@@ -100,6 +100,7 @@ const PACE = 0.35;      // slower upwind than this share of the beat's pace isn'
 const SLOW_S = 12;      // ...unless it is this short, like a tack
 const MOST_OF_LEG = 0.75; // a stop before this much of the last leg isn't the finish
 const LATE_S = 60;      // the finish is at most this long after the guess
+const FINISH_M = 120;   // you cross the finish line at most this far from where you started
 const LINE_M = 60;      // two starts on one line are at most about this far apart
 const STOPPED = [60, 30]; // this many seconds within this many metres is a stop
 const MIN_RACE_S = 60;  // giving up sooner than this isn't worth showing
@@ -184,8 +185,11 @@ function startOf(moves, race, wind, earliest) {
   return Math.round(start);
 }
 
-// When you stopped sailing the last leg, or the guess if it can't be told.
-function endOf(moves, race, wind) {
+// When you crossed the finish line, or the guess if it can't be told. On a last
+// leg downwind that is when you are back at the height of the start. The line
+// is never quite square to the wind, so you may cross it a little above that:
+// then it is when you turned away from the run, as nobody does that sooner.
+function endOf(moves, race, wind, start) {
   const way = race.last.metres > 0 ? 1 : -1;
   const x = way * Math.sin((wind * Math.PI) / 180), y = way * Math.cos((wind * Math.PI) / 180);
   const leg = moves.filter((p) => p.t >= race.last.from && p.t <= race.to + LATE_S);
@@ -203,7 +207,13 @@ function endOf(moves, race, wind) {
     if (vmg[i].v >= PACE * pace) end = vmg[i].t;
     else if (vmg[i].t - end > SLOW_S) break;
   }
-  return Math.round(end);
+  const most = leg.filter((p) => p.t <= end && along(p) >= first + MOST_OF_LEG * (far - first));
+  const line = moves.find((p) => p.t >= start);
+  const crossed = way < 0 && line && most.find((p) => along(p) >= along(line) && Math.hypot(p.x - line.x, p.y - line.y) <= FINISH_M);
+  if (crossed) return Math.round(crossed.t);
+  const dir = way < 0 ? wind + 180 : wind;
+  const running = most.findLast((p) => p.speed * Math.cos((turn(p.heading, dir) * Math.PI) / 180) >= 0.7 * pace);
+  return Math.round(running?.t ?? end);
 }
 
 // A race you gave up on the first beat looks like any sail upwind, except that
@@ -237,8 +247,11 @@ function betterEnds(track, races, loneLegs) {
   const known = offs.filter((o) => o != null);
   const usual = known.length ? median(known) : 0; // for a race whose tacks don't say
   const winds = station.map((w, i) => w + (offs[i] ?? usual));
-  const ends = races.map((r, i) => endOf(moves, r, winds[i]));
-  const found = races.map((r, i) => ({ from: startOf(moves, r, winds[i], ends[i - 1] ?? -Infinity), to: ends[i] }));
+  const found = [];
+  races.forEach((r, i) => {
+    const from = startOf(moves, r, winds[i], found[i - 1]?.to ?? -Infinity);
+    found.push({ from, to: endOf(moves, r, winds[i], from) });
+  });
   const given = loneLegs.map((leg) => gaveUp(moves, leg, found, windFrom(track, leg.from + 60) + usual))
     .filter((g) => g && found.every((r) => shared(r, g) === 0));
   return [...found, ...given].sort((p, q) => p.from - q.from);
