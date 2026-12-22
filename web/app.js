@@ -5,7 +5,7 @@ import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
 import { pickRegatta, editRegatta, unrecordedBox, pickRace } from "./regattas.js";
-import { findRaces, matchRaces, joinTracks, trackPart, resultsOf, finishIn, ordinal } from "./regatta-races.js";
+import { findRaces, matchRaces, myRaces, joinTracks, trackPart, resultsOf, finishIn, ordinal } from "./regatta-races.js";
 import { isEditor, initEdits, editsSnapshot, restoreEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, regattaSessions, saveRegatta, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, savesCutMax, acrossPause, confirmBox, toast } from "./edits.js";
 
 // Phones and desktops both get the v2 dashboard (style.css lays it out
@@ -808,14 +808,16 @@ function drawRaceBar() {
   chip("All", "", !race, () => pick(null));
   races.forEach((r, n) => {
     const place = r.race && results ? ordinal(finishIn(results, r.race)) : "";
-    if (r.id == null) return chip(r.race, place, false, () => toast(`Race ${r.race} wasn't found in your track.${canEdit() ? " Press Fix races under the speed chart to add its start and finish." : ""}`), "missing");
+    if (r.id == null) return chip(r.race, place, false, () => missingRace(r.race), "missing");
     return chip(r.race || (results ? "Race ?" : `Race ${n + 1}`), place, r === race, () => pick(r));
   });
   if (race && canMark()) {
     const b = chip("Change", "", false, () => markRace(race.from, race.to, race), "race-fix");
     b.removeAttribute("aria-pressed");
   }
-  bar.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // Bring the picked race into the bar's view. Not scrollIntoView: that also shifts the page.
+  const on = bar.querySelector('[aria-pressed="true"]');
+  if (on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
 
   info.hidden = !results;
   info.replaceChildren();
@@ -842,26 +844,47 @@ async function markRace(from, to, was = null) {
   const results = resultsOf(regatta);
   const part = sessionParts(from, to).sort((a, b) => (b.to - b.from) - (a.to - a.from))[0];
   if (!part) return;
+  const before = regatta.race_times || null;
+  const mine = myRaces(results, before);
   // Your own races first, then the rest of your team's.
   const all = Object.entries(results.finishes).flatMap(([d, f]) => Object.keys(f).map((n) => `${n}${d}`));
-  const options = [...results.races, ...all.filter((r) => !results.races.includes(r))]
+  const options = [...mine, ...all.filter((r) => !mine.includes(r))]
     .map((r) => ({ race: r, label: `${r} (${ordinal(finishIn(results, r))})` }));
-  const before = regatta.race_times || null;
   const byHand = !!(was?.race && before?.[was.race]);
-  const race = await pickRace(options, was?.race || results.races.find((r) => !c.races.some((x) => x.race === r && x.id != null)), byHand);
+  const race = await pickRace(options, was?.race || mine.find((r) => !c.races.some((x) => x.race === r && x.id != null)), byHand);
   if (race == null || current !== c) return;
   const times = { ...before };
   if (was?.race) delete times[was.race];
   if (race) times[race] = { id: c.sails[part.i].garmin_id, from: Math.round(part.from), to: Math.round(part.to) };
+  await saveRaceTimes(times, race, race ? `Marked as race ${race}` : "Back to the app's guess");
+}
+
+// Save which race is which (regattas.race_times), with an Undo; then show `race`.
+async function saveRaceTimes(times, race, done) {
+  const c = current;
+  const { id, name, race_times: before = null } = c.regatta;
   const save = async (race_times) => {
-    await saveRegatta({ id: regatta.id, name: regatta.name, race_times });
+    await saveRegatta({ id, name, race_times });
     refreshSails();
     if (current !== c) return;
     nameRaces();
     pick(c.races.find((x) => x.race === race && x.id != null) || null);
   };
   try { await save(Object.keys(times).length ? times : null); } catch (e) { return toast(`Couldn't save it: ${e.message}`); }
-  toast(race ? `Marked as race ${race}` : "Back to the app's guess", () => save(before));
+  toast(done, () => save(before));
+}
+
+// A race TechScore lists as yours that isn't in the track: say so, and with
+// the edit login let you take it off the list if TechScore is wrong.
+async function missingRace(race) {
+  if (!canEdit()) return toast(`Race ${race} wasn't found in your track.`);
+  const c = current;
+  const wrong = await confirmBox({
+    title: `Race ${race} wasn't found in your track`,
+    text: "If you sailed it, cancel and press Fix races under the speed chart to add it. If TechScore is wrong, take it off your races.",
+    ok: "I didn't sail it",
+  });
+  if (wrong && current === c) await saveRaceTimes({ ...c.regatta.race_times, [race]: null }, null, `Took off race ${race}`);
 }
 document.addEventListener("race-request", (e) => { if (canMark()) markRace(e.detail.from, e.detail.to); });
 

@@ -7,4 +7,4 @@
 
 alter table public.regattas add column if not exists results jsonb;
 alter table public.regattas add column if not exists results_checked_at timestamptz;
-alter table public.regattas add column if not exists race_times jsonb;  -- {"3B": {"id": <garmin_id>, "from": s, "to": s}}
+alter table public.regattas add column if not exists race_times jsonb;  -- {"3B": {"id": <garmin_id>, "from": s, "to": s}}, null = not yours

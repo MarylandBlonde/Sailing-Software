@@ -147,6 +147,9 @@ export function resultsOf(regatta) {
 // Your team's finish in a race ("3B"): "11", or a code like "DNF".
 export const finishIn = (results, race) => results?.finishes?.[race.slice(-1)]?.[race.slice(0, -1)] ?? null;
 
+// The races TechScore lists as yours, without the ones you took off the list.
+export const myRaces = (results, byHand) => (results?.races || []).filter((r) => byHand?.[r] !== null);
+
 export function ordinal(v) {
   const n = Number(v);
   if (!Number.isInteger(n)) return String(v ?? "");
@@ -173,19 +176,20 @@ const shared = (a, b) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.f
 // Puts names to the races found in a regatta's sessions.
 //   sessions  [{ id, races: findRaces(...) }, ...] in time order
 //   results   from resultsOf, or null
-//   byHand    regattas.race_times: { "3B": { id, from, to }, ... }
+//   byHand    regattas.race_times: { "3B": { id, from, to }, ... }, or null
+//             for a race TechScore lists as yours by mistake
 // Returns [{ race, id, from, to }, ...]: first the ones on the track, in time
 // order (race null: found, but not known which), then your races that
 // weren't found (id null).
 export function matchRaces(sessions, results, byHand = null) {
   const pinned = Object.entries(byHand || {})
-    .filter(([, w]) => sessions.some((s) => String(s.id) === String(w.id)))
+    .filter(([, w]) => w && sessions.some((s) => String(s.id) === String(w.id)))
     .map(([race, w]) => ({ race, id: String(w.id), from: w.from, to: w.to }));
   const free = sessions.map((s) => s.races
     .map((w) => ({ race: null, id: String(s.id), from: w.from, to: w.to }))
     .filter((w) => !pinned.some((p) => p.id === w.id && shared(p, w) > 0.5 * Math.min(p.to - p.from, w.to - w.from))));
   const isFree = (race) => !pinned.some((p) => p.race === race);
-  const mine = results?.races || [];
+  const mine = myRaces(results, byHand);
   const blocks = blocksOf(mine);
   const missing = [];
   const pair = (windows, races) => races.forEach((race, i) => { if (windows[i]) windows[i].race = race; else missing.push(race); });

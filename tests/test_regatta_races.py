@@ -98,6 +98,15 @@ def test_what_you_set_by_hand_wins():
     assert got == [("2A", "7", 110), ("3B", "8", 50), ("4B", "8", 900), ("1A", None, None)]
 
 
+def test_races_you_did_not_sail_are_left_out():
+    # TechScore lists 1B by mistake; you sailed 3B and 4B, both set by hand.
+    results = {"races": ["1B"], "finishes": {}}
+    by_hand = {"1B": None, "3B": {"id": 7, "from": 100, "to": 900}, "4B": {"id": 7, "from": 1000, "to": 1900}}
+    sessions = [{"id": 7, "races": [{"from": 100, "to": 900}, {"from": 1000, "to": 1900}]}]
+    got = js("R.matchRaces(d.s, d.r, d.h).map((r) => r.race)", s=sessions, r=results, h=by_hand)
+    assert got == ["3B", "4B"]
+
+
 def test_joined_tracks_keep_everything_in_step():
     a = {"points": [[10, 1, 1, 2, 0], [100, 1, 1, 2, 0]], "pauses": [[20, 30]], "maneuvers": [{"t": 50}],
          "weather": {"wind": {"avg_kn": 10, "from_deg": 350, "gust_kn": 12, "samples": [[0, 10, 350]]}}}
