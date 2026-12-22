@@ -6,7 +6,8 @@
 //   cuts      [[fromS, toS], ...] stretches of the recording to leave out
 //             (seconds from the start, same as the track's t), e.g. the car
 //             ride home when you forgot to stop the watch
-//   duration_s / distance_m / avg_speed_kn  the sail's numbers after the cuts
+//   duration_s / distance_m / avg_speed_kn / max_speed_kn  the sail's numbers
+//             after the cuts (max: supabase/cut_max_speed.sql)
 //   kind      "practice" or "regatta"; empty = not confirmed yet (the session
 //             waits in the dashboard's "Pending" box)
 //   laps      lap button presses you corrected, in seconds from the start;
@@ -71,9 +72,13 @@ export function applyEdits(sails) {
         duration_s: e.duration_s ?? s.duration_s,
         distance_m: e.distance_m ?? s.distance_m,
         avg_speed_kn: e.avg_speed_kn ?? s.avg_speed_kn,
+        max_speed_kn: e.max_speed_kn ?? s.max_speed_kn,
       };
     });
 }
+
+// Whether the database has a place for the max speed after cuts yet.
+export const savesCutMax = () => [...edits.values()].some((e) => "max_speed_kn" in e);
 
 export async function saveEdit(id, patch) {
   const row = { ...(editOf(id) || { removed: false, cuts: [] }), ...patch, garmin_id: Number(id), updated_at: new Date().toISOString() };

@@ -6,7 +6,7 @@ import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
 import { pickRegatta, editRegatta, unrecordedBox, pickRace } from "./regattas.js";
 import { findRaces, matchRaces, joinTracks, trackPart, resultsOf, finishIn, ordinal } from "./regatta-races.js";
-import { isEditor, initEdits, editsSnapshot, restoreEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, regattaSessions, saveRegatta, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
+import { isEditor, initEdits, editsSnapshot, restoreEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, regattaSessions, saveRegatta, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, savesCutMax, acrossPause, confirmBox, toast } from "./edits.js";
 
 // Phones and desktops both get the v2 dashboard (style.css lays it out
 // one column on a phone).
@@ -663,7 +663,9 @@ document.addEventListener("trim-request", async (e) => {
   const save = async (which) => {
     for (const j of jobs) {
       const cuts = j[which];
-      await saveEdit(j.sid, { cuts, ...(cuts.length ? statsAfterCuts(j.raw, j.track.points, cuts, j.track.pauses) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
+      const numbers = cuts.length ? statsAfterCuts(j.raw, j.track.points, cuts, j.track.pauses) : { duration_s: null, distance_m: null, avg_speed_kn: null };
+      if (savesCutMax()) numbers.max_speed_kn = cuts.length ? bestSpeed(cutTrack(j.track, cuts).points) : null;
+      await saveEdit(j.sid, { cuts, ...numbers });
       forgetSail(j.sid);
     }
     refreshSails();
@@ -743,13 +745,15 @@ function nameRaces() {
 const canMark = () => canEdit() && !!resultsOf(current?.regatta);
 
 // The whole regatta or session, or just the race that's picked.
+// Best 5 s average (same as the speed timeline), not a 1 s GPS spike.
+const bestSpeed = (points) => Math.max(...timelineSpeeds(points, 5));
+
 function showPart() {
   const { sails, track: whole, race } = current;
   const track = race ? trackPart(whole, race.from, race.to) : whole;
   const points = track.points; // [seconds, lat, lon, knots, heading]
   if (points.length < 2) throw new Error("no GPS points");
-  // Max = best 5 s average (same as the speed timeline), not a 1 s GPS spike.
-  const maxKn = Math.max(...timelineSpeeds(points, 5)) || 1;
+  const maxKn = bestSpeed(points) || 1;
   let { duration_s, distance_m } = race ? statsAfterCuts({}, points, [], track.pauses) : sails[0];
   if (race) duration_s -= (track.pauses || []).reduce((a, [f, t]) => a + Math.max(0, Math.min(t, race.to) - Math.max(f, race.from)), 0);
   else if (sails.length > 1) [duration_s, distance_m] = ["duration_s", "distance_m"].map((k) => sails.reduce((a, s) => a + (s[k] || 0), 0));
