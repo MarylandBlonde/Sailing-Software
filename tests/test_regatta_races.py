@@ -73,6 +73,25 @@ def test_start_is_before_the_first_tack_when_the_station_wind_is_off(station_is_
     assert len(races) == 1 and abs(races[0]["from"] - start) <= 12
 
 
+def test_a_practice_beat_before_the_start_is_not_the_race():
+    # Up the course a little, back down to below the line, a stop there with
+    # some seconds missing from the track, and then a race with a capsize.
+    wind, t, lat, lon, points = 60, 0, 39.0, -76.4, []
+    legs = [(wind + 90, 60, 2.3), (wind + 45, 35, 2.3), (wind + 180, 35, 2.3), (wind, 25, 0.1)]
+    start = sum(s for _, s, _ in legs)
+    legs += [(wind - 45, 110, 2.3), (wind + 90, 390, 0.3), (wind + 45, 200, 2.3), (wind + 180, 300, 2.3)]
+    for heading, seconds, speed in legs:
+        for _ in range(seconds):
+            if not start < t < start + 14:
+                points.append([t, lat, lon, speed * 1.944, 0])
+            t += 1
+            lat += speed * math.cos(math.radians(heading)) / 111320
+            lon += speed * math.sin(math.radians(heading)) / (111320 * math.cos(math.radians(39)))
+    for station in (40, 60, 70, 80, 85):
+        races = js("R.findRaces(d.track)", track={"points": points, "weather": None, "wind_from": station})
+        assert len(races) == 1 and abs(races[0]["from"] - start) <= 12
+
+
 def test_no_races_in_milling_about_without_wind_or_points():
     assert js("R.findRaces(d.track)", track=sailed(MILL * 3)) == []
     assert js("R.findRaces(d.track)", track={**sailed(RACE), "wind_from": None}) == []
