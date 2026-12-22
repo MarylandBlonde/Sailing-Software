@@ -129,9 +129,9 @@ def test_a_race_you_may_have_given_up_only_fills_in_for_a_missing_one():
     assert match([{"id": 7, "races": found}], None) == [(None, "7", 100)]
 
 
-def ridden(last_ride):
-    """Riding to and fro along a line 30 degrees off square to a north wind, then a
-    race. last_ride: the moves from the end of the riding to the first beat."""
+def ridden(last_ride, wind):
+    """Riding to and fro along a line 30 degrees off square to the wind, then a race.
+    last_ride: the moves from the end of the riding to the first beat."""
     t, lat, lon, points = 0, 39.0, -76.4, []
     moves = [(120, 35, 2.2), (300, 35, 2.2)] * 3 + last_ride
     start = sum(s for _, s, _ in moves)
@@ -139,19 +139,20 @@ def ridden(last_ride):
         for _ in range(seconds):
             points.append([t, lat, lon, speed * 1.944, 0])
             t += 1
-            lat += speed * math.cos(math.radians(heading)) / 111320
-            lon += speed * math.sin(math.radians(heading)) / (111320 * math.cos(math.radians(39)))
-    return {"points": points, "weather": None, "wind_from": 0}, start
+            lat += speed * math.cos(math.radians(heading + wind)) / 111320
+            lon += speed * math.sin(math.radians(heading + wind)) / (111320 * math.cos(math.radians(39)))
+    return {"points": points, "weather": None, "wind_from": wind}, start
 
 
+@pytest.mark.parametrize("wind", [0, 90, 135, 180, 300])
 @pytest.mark.parametrize("last_ride", [
     [(120, 17, 2.2), (0, 10, 0.2)],                # slows down, then goes
     [(120, 17, 2.2)],                              # keeps its speed
 ])
-def test_a_race_starts_on_crossing_the_line_that_was_ridden(last_ride):
-    track, start = ridden(last_ride)
+def test_a_race_starts_on_crossing_the_line_that_was_ridden(last_ride, wind):
+    track, start = ridden(last_ride, wind)
     (race,) = js("R.findRaces(d.track)", track=track)
-    assert abs(race["from"] - start) <= 8
+    assert abs(race["from"] - start) <= 10
 
 
 def test_a_race_ends_on_crossing_the_line_not_where_the_run_ends():

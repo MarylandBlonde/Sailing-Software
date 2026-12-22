@@ -236,15 +236,15 @@ function startLine(moves, start, wind, since) {
     }
   });
   if (tips.m < RIDE_TIPS_M) return null;
-  const angle = (Math.atan2(tips.b.x - tips.a.x, tips.b.y - tips.a.y) * 180) / Math.PI;
-  const tilt = Math.abs(turn(2 * angle, 2 * (wind + 90))) / 2;
+  const line = lineAt(moves.find((p) => p.t >= start), (Math.atan2(tips.b.x - tips.a.x, tips.b.y - tips.a.y) * 180) / Math.PI, wind);
+  // A line has no direction: 10 and 190 degrees are the same.
+  const tilt = Math.abs(((line.angle - wind + 720) % 180) - 90);
   if (tilt > TILT) return null;
-  const line = lineAt(moves.find((p) => p.t >= start), angle, wind);
   // A practice beat isn't riding: only use what came after it.
   const practice = ride.findLast((p) => above(line, p) > PRACTICE_M);
   if (practice) return startLine(moves, start, wind, practice.t + 1);
   const edge = ride.reduce((top, p) => (above(line, p) > above(line, top) ? p : top));
-  return lineAt(edge, angle, wind);
+  return lineAt(edge, line.angle, wind);
 }
 
 // When you sped up from a stop just before the start, or the start itself if
