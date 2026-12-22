@@ -105,7 +105,7 @@ def test_a_real_start_after_a_practice_beat():
     wind = [(-118, 90), (242, 90), (602, 77), (962, 95), (1322, 79), (1682, 89), (2042, 86), (2402, 95)]
     first, second = js("R.findRaces(d.track)", track=real_session("races_given_up", wind))
     assert abs(first["from"] - 505) <= 12  # pointed out: stopped at the line
-    assert abs(first["to"] - 1490) <= 15   # the end of the last run
+    assert abs(first["to"] - 1481) <= 8    # back at the height of the start
     # The second was given up on the first beat: it starts on the same line and
     # ends at the capsize.
     assert second["gaveUp"] and abs(second["from"] - 1720) <= 15 and abs(second["to"] - 1850) <= 20
@@ -115,7 +115,9 @@ def test_a_real_finish_before_turning_back_to_the_line():
     wind = [(-18, 110), (342, 108), (702, 92), (1062, 111), (1422, 120), (1782, 125)]
     race = js("R.findRaces(d.track)", track=real_session("race_then_next_start", wind))[0]
     assert abs(race["from"] - 424) <= 12
-    assert abs(race["to"] - 1496) <= 12    # pointed out: then back to the line for the next start
+    # Pointed out: at 1496 you have crossed the line and turned back to it. At
+    # 1484 you are still on the run.
+    assert 1484 <= race["to"] <= 1496
 
 
 def test_a_race_you_may_have_given_up_only_fills_in_for_a_missing_one():
@@ -125,6 +127,13 @@ def test_a_race_you_may_have_given_up_only_fills_in_for_a_missing_one():
     # Nothing is missing, or TechScore has nothing to say.
     assert match([{"id": 7, "races": found}], {"races": ["1A"], "finishes": {}}) == [("1A", "7", 100)]
     assert match([{"id": 7, "races": found}], None) == [(None, "7", 100)]
+
+
+def test_a_race_ends_on_crossing_the_line_not_where_the_run_ends():
+    # The start is at 320 s. The last run is back at that height after 220 s,
+    # and goes on for another 40.
+    (race,) = js("R.findRaces(d.track)", track=sailed(MILL + [(240, 1.0), (180, -1.2), (240, 1.0), (260, -1.2)] + MILL))
+    assert abs(race["to"] - 1200) <= 15
 
 
 def test_reaching_about_after_the_finish_is_not_the_race():
