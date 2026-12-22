@@ -104,7 +104,7 @@ def real_session(name, wind):
 def test_a_real_start_after_a_practice_beat():
     wind = [(-118, 90), (242, 90), (602, 77), (962, 95), (1322, 79), (1682, 89), (2042, 86), (2402, 95)]
     first, second = js("R.findRaces(d.track)", track=real_session("races_given_up", wind))
-    assert abs(first["from"] - 505) <= 12  # pointed out: stopped at the line
+    assert abs(first["from"] - 505) <= 5   # pointed out: speeding up from a stop at the line
     assert abs(first["to"] - 1481) <= 8    # back at the height of the start
     # The second was given up on the first beat: it starts on the same line and
     # ends at the capsize.
@@ -114,10 +114,10 @@ def test_a_real_start_after_a_practice_beat():
 def test_a_real_finish_before_turning_back_to_the_line():
     wind = [(-18, 110), (342, 108), (702, 92), (1062, 111), (1422, 120), (1782, 125)]
     race = js("R.findRaces(d.track)", track=real_session("race_then_next_start", wind))[0]
-    assert abs(race["from"] - 424) <= 12
-    # Pointed out: at 1496 you have crossed the line and turned back to it. At
-    # 1484 you are still on the run.
-    assert 1484 <= race["to"] <= 1496
+    # The sailor drew the start line on the track: it is crossed at 412 and 1496,
+    # and pointed out 1496 as the finish.
+    assert abs(race["from"] - 412) <= 6
+    assert abs(race["to"] - 1496) <= 5
 
 
 def test_a_race_you_may_have_given_up_only_fills_in_for_a_missing_one():
@@ -127,6 +127,31 @@ def test_a_race_you_may_have_given_up_only_fills_in_for_a_missing_one():
     # Nothing is missing, or TechScore has nothing to say.
     assert match([{"id": 7, "races": found}], {"races": ["1A"], "finishes": {}}) == [("1A", "7", 100)]
     assert match([{"id": 7, "races": found}], None) == [(None, "7", 100)]
+
+
+def ridden(last_ride):
+    """Riding to and fro along a line 30 degrees off square to a north wind, then a
+    race. last_ride: the moves from the end of the riding to the first beat."""
+    t, lat, lon, points = 0, 39.0, -76.4, []
+    moves = [(120, 35, 2.2), (300, 35, 2.2)] * 3 + last_ride
+    start = sum(s for _, s, _ in moves)
+    for heading, seconds, speed in moves + [(45, 130, 2.3), (-45, 130, 2.3), (180, 190, 2.3), (45, 120, 2.3), (-45, 120, 2.3), (180, 220, 2.3), (120, 60, 1.0)]:
+        for _ in range(seconds):
+            points.append([t, lat, lon, speed * 1.944, 0])
+            t += 1
+            lat += speed * math.cos(math.radians(heading)) / 111320
+            lon += speed * math.sin(math.radians(heading)) / (111320 * math.cos(math.radians(39)))
+    return {"points": points, "weather": None, "wind_from": 0}, start
+
+
+@pytest.mark.parametrize("last_ride", [
+    [(120, 17, 2.2), (0, 10, 0.2)],                # slows down, then goes
+    [(120, 17, 2.2)],                              # keeps its speed
+])
+def test_a_race_starts_on_crossing_the_line_that_was_ridden(last_ride):
+    track, start = ridden(last_ride)
+    (race,) = js("R.findRaces(d.track)", track=track)
+    assert abs(race["from"] - start) <= 8
 
 
 def test_a_race_ends_on_crossing_the_line_not_where_the_run_ends():

@@ -91,8 +91,11 @@ function findLegs(up, minM) {
 // on the water. Then one tack hardly seems to go upwind, and a race seems to
 // start only after the first tack. So for each race: take the wind from your
 // own tacks, and go back from the first beat to where you started sailing it.
-// The race ends when you cross the line again. A race that ends going downwind
-// finishes at the line it started from, and the start says where that is.
+//
+// Before the start, boats ride to and fro just below the line. So the line is
+// the upwind edge of that riding (startLine): the race starts when you cross it
+// for good, slowly or at full speed, and ends when you cross it again. Without
+// any riding to go on, it starts when you speed up from your last stop.
 
 const BEAT_S = 240;     // look at this much of the first beat
 const BACK_S = 180;     // the start is at most this long before the guess
@@ -101,6 +104,12 @@ const SLOW_S = 12;      // ...unless it is this short, like a tack
 const MOST_OF_LEG = 0.75; // a stop before this much of the last leg isn't the finish
 const LATE_S = 60;      // the finish is at most this long after the guess
 const FINISH_M = 120;   // you cross the finish line at most this far from where you started
+const RIDE_S = 240;     // look at this much of the riding before the start
+const RIDE_M = 150;     // ...no further than this from the start
+const RIDE_TIPS_M = 50; // riding shorter than this doesn't show the line's angle
+const TILT = 50;        // the line is at most this many degrees from square to the wind
+const PRACTICE_M = 40;  // further up the course than this is a practice beat, not riding
+const SLOWED = 0.65;    // you slowed down if you got below this share of your racing speed
 const LINE_M = 60;      // two starts on one line are at most about this far apart
 const STOPPED = [60, 30]; // this many seconds within this many metres is a stop
 const MIN_RACE_S = 60;  // giving up sooner than this isn't worth showing
@@ -185,11 +194,86 @@ function startOf(moves, race, wind, earliest) {
   return Math.round(start);
 }
 
+// How far upwind of a line a point is, in metres.
+const above = (line, p) => (p.x - line.x) * line.nx + (p.y - line.y) * line.ny;
+
+// The line through point p at a compass angle, as { x, y, nx, ny, angle }, with
+// (nx, ny) pointing upwind.
+function lineAt(p, angle, wind) {
+  const a = (angle * Math.PI) / 180, w = (wind * Math.PI) / 180;
+  const way = Math.cos(a) * Math.sin(w) - Math.sin(a) * Math.cos(w) < 0 ? -1 : 1;
+  return { x: p.x, y: p.y, nx: way * Math.cos(a), ny: -way * Math.sin(a), angle: ((angle % 180) + 180) % 180 };
+}
+
+// The riding to and fro before a start: from the first turnaround on, so not
+// the sail out to the line. Empty when there is no turnaround.
+function ridingBefore(moves, start, since) {
+  const spot = moves.find((p) => p.t >= start);
+  let ride = moves.filter((p) => p.t >= Math.max(since, start - RIDE_S) && p.t <= start - 12 && Math.hypot(p.x - spot.x, p.y - spot.y) <= RIDE_M);
+  const gap = ride.findLastIndex((p, i) => i && p.t - ride[i - 1].t > 60);
+  if (gap > 0) ride = ride.slice(gap);
+  // Which way you went over 12 seconds, or null if you hardly moved.
+  const went = (from) => {
+    const a = moves.find((p) => p.t >= from), b = moves.find((p) => p.t >= from + 12);
+    return a && b && Math.hypot(b.x - a.x, b.y - a.y) >= 8 ? (Math.atan2(b.x - a.x, b.y - a.y) * 180) / Math.PI : null;
+  };
+  const first = ride.findIndex((p) => {
+    const before = went(p.t - 14), after = went(p.t + 2);
+    return before != null && after != null && Math.abs(turn(after, before)) > 110;
+  });
+  return first < 0 ? [] : ride.slice(first);
+}
+
+// The start line, from the riding before the start: at the angle between the
+// two ends of the riding, along its upwind edge. null when there's too little.
+function startLine(moves, start, wind, since) {
+  const ride = ridingBefore(moves, start, since);
+  let tips = { m: 0 };
+  ride.forEach((a, i) => {
+    for (let k = i + 1; k < ride.length; k++) {
+      const m = Math.hypot(ride[k].x - a.x, ride[k].y - a.y);
+      if (m > tips.m) tips = { m, a, b: ride[k] };
+    }
+  });
+  if (tips.m < RIDE_TIPS_M) return null;
+  const angle = (Math.atan2(tips.b.x - tips.a.x, tips.b.y - tips.a.y) * 180) / Math.PI;
+  const tilt = Math.abs(turn(2 * angle, 2 * (wind + 90))) / 2;
+  if (tilt > TILT) return null;
+  const line = lineAt(moves.find((p) => p.t >= start), angle, wind);
+  // A practice beat isn't riding: only use what came after it.
+  const practice = ride.findLast((p) => above(line, p) > PRACTICE_M);
+  if (practice) return startLine(moves, start, wind, practice.t + 1);
+  const edge = ride.reduce((top, p) => (above(line, p) > above(line, top) ? p : top));
+  return lineAt(edge, angle, wind);
+}
+
+// When you sped up from a stop just before the start, or the start itself if
+// you kept your speed.
+function spedUp(moves, start) {
+  const racing = moves.filter((p) => p.t >= start + 30 && p.t <= start + 120).map((p) => p.speed);
+  const near = moves.filter((p) => p.t >= start - 30 && p.t <= start + 5);
+  if (!racing.length || !near.length) return start;
+  const pace = median(racing), slowest = Math.min(...near.map((p) => p.speed));
+  if (slowest >= SLOWED * pace) return start;
+  return near.findLast((p) => p.speed <= slowest + 0.15 * pace).t;
+}
+
+// The start worked out from the line, and the line: { from, line }.
+function lineStart(moves, guess, wind, since) {
+  const line = startLine(moves, guess, wind, since);
+  if (line) {
+    const near = moves.filter((p) => p.t >= Math.max(since, guess - 60) && p.t <= guess + 90);
+    const i = near.findLastIndex((p, k) => k && above(line, near[k - 1]) <= 0 && above(line, p) > 0);
+    if (i > 0) return { from: Math.round(near[i].t), line };
+  }
+  const from = spedUp(moves, guess);
+  return { from, line: lineAt(moves.find((p) => p.t >= from), wind + 90, wind) };
+}
+
 // When you crossed the finish line, or the guess if it can't be told. On a last
-// leg downwind that is when you are back at the height of the start. The line
-// is never quite square to the wind, so you may cross it a little above that:
-// then it is when you turned away from the run, as nobody does that sooner.
-function endOf(moves, race, wind, start) {
+// leg downwind that is the start line again. If you never got back to it, it
+// is when you turned away from the run, as nobody does that before finishing.
+function endOf(moves, race, wind, start, line) {
   const way = race.last.metres > 0 ? 1 : -1;
   const x = way * Math.sin((wind * Math.PI) / 180), y = way * Math.cos((wind * Math.PI) / 180);
   const leg = moves.filter((p) => p.t >= race.last.from && p.t <= race.to + LATE_S);
@@ -202,17 +286,17 @@ function endOf(moves, race, wind, start) {
   let i = leg.findIndex((p) => along(p) >= first + MOST_OF_LEG * (far - first));
   if (i < 0 || !good.length) return race.to;
   const pace = good[Math.floor(good.length * 0.6)];
+  const most = leg.slice(i);
   let end = vmg[i].t;
   for (; i < vmg.length; i++) {
     if (vmg[i].v >= PACE * pace) end = vmg[i].t;
     else if (vmg[i].t - end > SLOW_S) break;
   }
-  const most = leg.filter((p) => p.t <= end && along(p) >= first + MOST_OF_LEG * (far - first));
-  const line = moves.find((p) => p.t >= start);
-  const crossed = way < 0 && line && most.find((p) => along(p) >= along(line) && Math.hypot(p.x - line.x, p.y - line.y) <= FINISH_M);
+  const spot = moves.find((p) => p.t >= start);
+  const crossed = way < 0 && most.find((p) => p.t <= end + 15 && above(line, p) <= 0 && Math.hypot(p.x - spot.x, p.y - spot.y) <= FINISH_M);
   if (crossed) return Math.round(crossed.t);
   const dir = way < 0 ? wind + 180 : wind;
-  const running = most.findLast((p) => p.speed * Math.cos((turn(p.heading, dir) * Math.PI) / 180) >= 0.7 * pace);
+  const running = most.findLast((p) => p.t <= end && p.speed * Math.cos((turn(p.heading, dir) * Math.PI) / 180) >= 0.7 * pace);
   return Math.round(running?.t ?? end);
 }
 
@@ -249,11 +333,17 @@ function betterEnds(track, races, loneLegs) {
   const winds = station.map((w, i) => w + (offs[i] ?? usual));
   const found = [];
   races.forEach((r, i) => {
-    const from = startOf(moves, r, winds[i], found[i - 1]?.to ?? -Infinity);
-    found.push({ from, to: endOf(moves, r, winds[i], from) });
+    const since = found[i - 1]?.to ?? -Infinity;
+    const { from, line } = lineStart(moves, startOf(moves, r, winds[i], since), winds[i], since);
+    found.push({ from, to: endOf(moves, r, winds[i], from, line) });
   });
-  const given = loneLegs.map((leg) => gaveUp(moves, leg, found, windFrom(track, leg.from + 60) + usual))
-    .filter((g) => g && found.every((r) => shared(r, g) === 0));
+  const given = loneLegs.map((leg) => {
+    const wind = windFrom(track, leg.from + 60) + usual;
+    const g = gaveUp(moves, leg, found, wind);
+    if (!g) return null;
+    const since = Math.max(-Infinity, ...found.map((r) => r.to).filter((t) => t <= g.from));
+    return { ...g, from: lineStart(moves, g.from, wind, since).from };
+  }).filter((g) => g && found.every((r) => shared(r, g) === 0));
   return [...found, ...given].sort((p, q) => p.from - q.from);
 }
 
