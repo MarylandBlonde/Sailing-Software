@@ -349,7 +349,7 @@ $("sat-btn").onclick = () => {
 };
 updateSatButton();
 
-function drawTrack(points, maxKn, pauses = [], laps = []) {
+function drawTrack(points, maxKn, pauses = [], races = []) {
   if (!map) {
     // No +/- buttons: pinch to zoom on the phone.
     map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 22 });
@@ -403,24 +403,22 @@ function drawTrack(points, maxKn, pauses = [], laps = []) {
     if (after) pair.push(pauseMarker(after, "resume", `Resumed after ${fmtDuration(Math.max(60, b - a))}`));
     linkPair(pair);
   }
-  // Lap button presses (e.g. race starts), numbered in order, at the nearest GPS point.
-  laps.forEach((t, i) => {
+  // Races, numbered: a filled badge at the start, a hollow one at the finish.
+  races.forEach(([from, to], i) => {
+    raceMarker(from, i + 1, "start");
+    if (to !== null) raceMarker(to, i + 1, "finish");
+  });
+  function raceMarker(t, n, end) {
     const p = points.reduce((best, q) => (Math.abs(q[0] - t) < Math.abs(best[0] - t) ? q : best));
     L.marker([p[1], p[2]], {
-      icon: L.divIcon({ className: "lap-badge", html: `<span>${i + 1}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }),
+      icon: L.divIcon({ className: `race-badge race-${end}`, html: `<span>${n}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }),
       keyboard: false,
-      zIndexOffset: 600, // above the pause, tack and gybe badges
-    }).bindTooltip(`Lap press ${i + 1} · ${lapTime(t)}`).addTo(trackLayer);
-  });
+      zIndexOffset: end === "start" ? 610 : 600, // above the pause, tack and gybe badges
+    }).bindTooltip(`Race ${n} ${end}`).addTo(trackLayer);
+  }
   trackBounds = L.latLngBounds(points.map((p) => [p[1], p[2]]));
   map.invalidateSize();
   fitTrack();
-}
-
-// "0:12:05 in": how far into the recording, like the timeline's readout
-function lapTime(t) {
-  const s = Math.max(0, t), pad = (n) => String(n).padStart(2, "0");
-  return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)} in`;
 }
 
 const MIN_PAUSE_BADGE_S = 60;
@@ -689,7 +687,7 @@ async function showSail(id) {
       ["Max", `${maxKn.toFixed(1)} kn`],
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
     updatePeek(); // before drawing, so the course is fitted above the stats
-    drawTrack(points, maxKn, track.pauses || [], track.laps || []);
+    drawTrack(points, maxKn, track.pauses || [], track.races);
     document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map, canEdit: canEdit() } }));
   } catch (e) {
     $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;

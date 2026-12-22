@@ -140,13 +140,23 @@ export function cutPoints(points, cuts) {
   return cuts?.length ? points.filter((p) => !inCut(p[0], cuts)) : points;
 }
 
+// The lap button is pressed at each race's start and finish, so presses pair
+// up: [start, finish], .... finish is null if the last start has no finish.
+export function racesFrom(laps) {
+  const races = [];
+  for (let i = 0; i < (laps || []).length; i += 2) races.push([laps[i], laps[i + 1] ?? null]);
+  return races;
+}
+
 export function cutTrack(track, cuts) {
-  if (!cuts?.length) return track;
+  // Paired before cutting, so cutting out one press can't shift the later pairs.
+  const races = racesFrom(track.laps);
+  if (!cuts?.length) return { ...track, races };
   return {
     ...track,
+    races: races.filter(([a, b]) => !inCut(a, cuts) && (b === null || !inCut(b, cuts))),
     points: cutPoints(track.points, cuts),
     maneuvers: (track.maneuvers || []).filter((m) => !inCut(m.t, cuts)),
-    laps: (track.laps || []).filter((t) => !inCut(t, cuts)),
   };
 }
 
@@ -163,7 +173,7 @@ export function mergeCuts(cuts) {
 }
 
 const R = 6371000;
-function meters(a, b) {
+export function meters(a, b) {
   const toR = Math.PI / 180;
   const dLat = (b[1] - a[1]) * toR, dLon = (b[2] - a[2]) * toR;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * toR) * Math.cos(b[1] * toR) * Math.sin(dLon / 2) ** 2;

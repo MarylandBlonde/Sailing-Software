@@ -152,7 +152,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* Speed timeline (timeline.js) */
 #timeline {
-  --tl-surface: var(--card); --tl-text2: var(--muted); --tl-grid: #eceff2; --tl-axis: #c2c2c2; --tl-line: #257de0; --tl-lap: #b45309;
+  --tl-surface: var(--card); --tl-text2: var(--muted); --tl-grid: #eceff2; --tl-axis: #c2c2c2; --tl-line: #257de0; --tl-race: #b45309;
   padding-top: 6px;
 }
 #timeline:empty { display: none; }
@@ -497,8 +497,14 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 }
 .sess-map.drawing > * { opacity: 0; }
 
-/* Lap button presses on the session map, numbered (same color as --tl-lap) */
-.lap-badge span { display: grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: #b45309; color: #fff; font: 700 11px system-ui, sans-serif; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+/* Races: numbered badges on the session map, and the list under the timeline (same color as --tl-race) */
+.race-badge span, .race-no { display: grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: #b45309; color: #fff; font: 700 11px system-ui, sans-serif; }
+.race-badge span { box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+.race-finish span { background: #fff; color: #b45309; border-color: #b45309; }
+#races { max-height: 132px; overflow-y: auto; }
+#races:empty { display: none; }
+.race-row { display: grid; grid-template-columns: 28px 1fr 1fr 1fr; align-items: center; width: 100%; min-height: 40px; padding: 0 4px; border: 0; border-top: 1px solid #eceff2; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; font-variant-numeric: tabular-nums; cursor: pointer; }
+.race-row .race-none { grid-column: 2 / -1; color: var(--muted); }
 
 /* Pause and resume badges on the sail map: hover or tap one to light up its partner */
 .pause-badge svg { display: block; transition: transform .15s ease, filter .15s ease; }
