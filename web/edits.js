@@ -9,6 +9,8 @@
 //   duration_s / distance_m / avg_speed_kn  the sail's numbers after the cuts
 //   kind      "practice" or "regatta"; empty = not confirmed yet (the session
 //             waits in the dashboard's "Pending" box)
+//   laps      lap button presses you corrected, in seconds from the start;
+//             empty = the watch's own (supabase/race_presses.sql)
 //   regatta_id  which regatta (table regattas) a regatta session belongs to
 
 let supabase = null;
@@ -61,7 +63,7 @@ export function applyEdits(sails) {
     .map((s) => {
       const e = editOf(s.garmin_id);
       const kind = e?.kind || null;
-      const tagged = { ...s, kind, regatta_id: kind === "regatta" ? e.regatta_id || null : null };
+      const tagged = { ...s, laps: e?.laps ?? null, kind, regatta_id: kind === "regatta" ? e.regatta_id || null : null };
       if (!e?.cuts?.length) return tagged;
       return {
         ...tagged,
@@ -148,12 +150,21 @@ export function racesFrom(laps) {
   return races;
 }
 
-export function cutTrack(track, cuts) {
+// Every press in the sessions on screen, as { i: which session, t: its own seconds }.
+export const pressesOf = (sails, tracks) => tracks.flatMap((tr, i) => (sails[i].laps ?? tr.laps ?? []).map((t) => ({ i, t })));
+
+// The same presses paired up session by session: { i, from, to }.
+export const pairPresses = (presses, sessions) => Array.from({ length: sessions }, (_, i) => racesFrom(presses.filter((p) => p.i === i).map((p) => p.t)).map(([from, to]) => ({ i, from, to }))).flat();
+
+// laps: your corrected presses, or null for the watch's own. racesByHand
+// tells whoever reads the races that they are corrected, so not to be doubted.
+export function cutTrack(track, cuts, laps = null) {
   // Paired before cutting, so cutting out one press can't shift the later pairs.
-  const races = racesFrom(track.laps);
-  if (!cuts?.length) return { ...track, races };
+  const races = racesFrom(laps ?? track.laps), racesByHand = laps != null;
+  if (!cuts?.length) return { ...track, races, racesByHand };
   return {
     ...track,
+    racesByHand,
     races: races.filter(([a, b]) => !inCut(a, cuts) && (b === null || !inCut(b, cuts))),
     points: cutPoints(track.points, cuts),
     maneuvers: (track.maneuvers || []).filter((m) => !inCut(m.t, cuts)),

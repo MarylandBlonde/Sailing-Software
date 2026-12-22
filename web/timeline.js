@@ -73,6 +73,7 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
   });
 
   let speeds = [], lineVals = [], hover = null, geom = null;
+  let pick = null; // the spot chosen while fixing races (races.js)
   let sel = null, dragFrom = null, dragX = 0, selLine = null; // picked stretch: { a, b } point indexes
   const trash = q(".tl-trash");
   const css = (n) => getComputedStyle(root).getPropertyValue(n).trim();
@@ -224,7 +225,9 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
 
   function nearest(clientX) {
     const r = canvas.getBoundingClientRect();
-    const s = t0 + Math.max(0, Math.min(totalS, ((clientX - r.left - PAD.l) / geom.pw) * totalS));
+    return nearestIndex(t0 + Math.max(0, Math.min(totalS, ((clientX - r.left - PAD.l) / geom.pw) * totalS)));
+  }
+  function nearestIndex(s) {
     let lo = 0, hi = points.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (points[mid][0] < s) lo = mid; else hi = mid; }
     return s - points[lo][0] <= points[hi][0] - s ? lo : hi;
@@ -274,6 +277,14 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
       if (sel) setSel(null);
     }
     setHover(nearest(e.clientX));
+    document.dispatchEvent(new CustomEvent("timeline-pick", { detail: { t: points[hover][0] } }));
+  }, sig);
+  // While you fix races: show them as they are so far, and keep the boat and
+  // the line on the spot you picked.
+  document.addEventListener("races-draft", (e) => {
+    races = e.detail.races;
+    pick = e.detail.pick;
+    setHover(pick === null ? null : nearestIndex(pick));
   }, sig);
   const endDrag = () => {
     if (dragFrom === null) return;
@@ -288,7 +299,7 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
   }, sig);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sel) setSel(null); }, sig);
   document.addEventListener("trim-cancel", () => setSel(null), sig);
-  wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setHover(null); }, sig);
+  wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setHover(pick === null ? null : nearestIndex(pick)); }, sig);
   const ro = new ResizeObserver(() => draw());
   ro.observe(wrap);
   speeds = smoothSpeeds(points, SMOOTH_S);

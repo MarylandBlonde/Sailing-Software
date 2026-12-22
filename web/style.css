@@ -501,8 +501,17 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .race-badge span, .race-no { display: grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: #b45309; color: #fff; font: 700 11px system-ui, sans-serif; }
 .race-badge span { box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
 .race-finish span { background: #fff; color: #b45309; border-color: #b45309; }
-#races { max-height: 132px; overflow-y: auto; }
 #races:empty { display: none; }
+.race-rows { max-height: 132px; overflow-y: auto; }
+.race-press { display: grid; grid-template-columns: 28px 1fr 1fr 40px; align-items: center; min-height: 40px; padding: 0 4px; border-top: 1px solid #eceff2; font-size: 14px; font-variant-numeric: tabular-nums; }
+.race-no.race-end { background: #fff; color: #b45309; border-color: #b45309; }
+.race-x { width: 40px; height: 40px; border: 0; background: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+.race-tip { margin: 0; padding: 8px 4px; font-size: 13px; color: var(--muted); }
+.race-add, .race-foot { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #eceff2; font-variant-numeric: tabular-nums; }
+.race-add b { min-width: 56px; text-align: center; }
+.race-btn { min-height: 36px; padding: 0 12px; border: 1px solid #c9d0d8; border-radius: 8px; background: #fff; color: var(--text); font: 600 14px system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.race-btn.main { margin-left: auto; border-color: #b45309; background: #b45309; color: #fff; }
+.race-btn.link { border-color: transparent; padding: 0 4px; color: #b45309; }
 .race-row { display: grid; grid-template-columns: 28px 1fr 1fr 1fr; align-items: center; width: 100%; min-height: 40px; padding: 0 4px; border: 0; border-top: 1px solid #eceff2; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; font-variant-numeric: tabular-nums; cursor: pointer; }
 .race-row .race-none { grid-column: 2 / -1; color: var(--muted); }
 
