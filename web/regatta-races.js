@@ -5,7 +5,7 @@
 // is over time, pick out the long upwind and downwind legs, and join legs
 // that follow each other without a wait. Each group that begins with an
 // upwind leg is a race. Its start is then worked out more closely
-// (betterStarts).
+// (betterEnds).
 //
 // This is a guess: a long sail out to the course can look like a race. So
 // the watch's lap button beats it (findRaces), and what you set by hand
@@ -85,17 +85,24 @@ function findLegs(up, minM) {
   return legs;
 }
 
-// ---------- when you really started ----------
+// ---------- when you really started and finished ----------
 //
 // The legs above use the weather station's wind, which can be 40 degrees off
 // on the water. Then one tack hardly seems to go upwind, and a race seems to
 // start only after the first tack. So for each race: take the wind from your
 // own tacks, and go back from the first beat to where you started sailing it.
+// The finish is the same the other way round: follow the last leg to where you
+// stopped sailing it, before any reaching about for the next start.
 
 const BEAT_S = 240;     // look at this much of the first beat
 const BACK_S = 180;     // the start is at most this long before the guess
 const PACE = 0.35;      // slower upwind than this share of the beat's pace isn't racing yet
 const SLOW_S = 12;      // ...unless it is this short, like a tack
+const MOST_OF_LEG = 0.75; // a stop before this much of the last leg isn't the finish
+const LATE_S = 60;      // the finish is at most this long after the guess
+const LINE_M = 60;      // two starts on one line are at most about this far apart
+const STOPPED = [60, 30]; // this many seconds within this many metres is a stop
+const MIN_RACE_S = 60;  // giving up sooner than this isn't worth showing
 const MISSED_S = 30;     // a gap in the track up to this long can hide the start
 const TACK_ANGLE = [20, 75, 60]; // least and most degrees off the wind on a beat, and the most believable average
 
@@ -143,19 +150,24 @@ function lastAtLine(moves, race, x, y) {
   return moves.reduce((last, p) => (p.t > race.from && p.t < race.top && height(p) <= height(line) ? p.t : last), race.from);
 }
 
+// Metres a second made in the direction (x, y), over 14 seconds, at each
+// moment: [{ t, v }]. A gap (a pause) breaks it.
+function progress(moves, x, y) {
+  let a = 0, b = 0;
+  return moves.map((p) => {
+    while (moves[a].t < p.t - 7) a++;
+    while (b + 1 < moves.length && moves[b + 1].t <= p.t + 7) b++;
+    const s = moves[b].t - moves[a].t;
+    return { t: p.t, v: s && b - a >= s / 3 ? ((moves[b].x - moves[a].x) * x + (moves[b].y - moves[a].y) * y) / s : 0 };
+  });
+}
+
 // When you started sailing the first beat, or the guess if it can't be told.
 function startOf(moves, race, wind, earliest) {
   const x = Math.sin((wind * Math.PI) / 180), y = Math.cos((wind * Math.PI) / 180);
   const from = lastAtLine(moves, race, x, y);
   const near = moves.filter((p) => p.t >= from - BACK_S - 10 && p.t <= from + BEAT_S + 10);
-  let a = 0, b = 0;
-  // Metres a second made upwind, over 14 seconds. A gap (a pause) breaks it.
-  const vmg = near.map((p) => {
-    while (near[a].t < p.t - 7) a++;
-    while (b + 1 < near.length && near[b + 1].t <= p.t + 7) b++;
-    const s = near[b].t - near[a].t;
-    return { t: p.t, v: s && b - a >= s / 3 ? ((near[b].x - near[a].x) * x + (near[b].y - near[a].y) * y) / s : 0 };
-  });
+  const vmg = progress(near, x, y);
   const up = vmg.filter((p) => p.t >= from + 30 && p.t <= Math.min(race.to, from + BEAT_S) && p.v > 0.3).map((p) => p.v).sort((p, q) => p - q);
   if (!up.length) return from;
   const pace = up[Math.floor(up.length * 0.6)];
@@ -172,7 +184,50 @@ function startOf(moves, race, wind, earliest) {
   return Math.round(start);
 }
 
-function betterStarts(track, races) {
+// When you stopped sailing the last leg, or the guess if it can't be told.
+function endOf(moves, race, wind) {
+  const way = race.last.metres > 0 ? 1 : -1;
+  const x = way * Math.sin((wind * Math.PI) / 180), y = way * Math.cos((wind * Math.PI) / 180);
+  const leg = moves.filter((p) => p.t >= race.last.from && p.t <= race.to + LATE_S);
+  const guessed = leg.filter((p) => p.t <= race.to);
+  if (!guessed.length) return race.to;
+  const along = (p) => p.x * x + p.y * y;
+  const first = along(guessed[0]), far = Math.max(...guessed.map(along));
+  const vmg = progress(leg, x, y);
+  const good = vmg.filter((p) => p.t <= race.to && p.v > 0.3).map((p) => p.v).sort((p, q) => p - q);
+  let i = leg.findIndex((p) => along(p) >= first + MOST_OF_LEG * (far - first));
+  if (i < 0 || !good.length) return race.to;
+  const pace = good[Math.floor(good.length * 0.6)];
+  let end = vmg[i].t;
+  for (; i < vmg.length; i++) {
+    if (vmg[i].v >= PACE * pace) end = vmg[i].t;
+    else if (vmg[i].t - end > SLOW_S) break;
+  }
+  return Math.round(end);
+}
+
+// A race you gave up on the first beat looks like any sail upwind, except that
+// it starts on the line. So: an upwind leg that crosses the line where you
+// started another race, up to where you stopped. Otherwise null.
+function gaveUp(moves, leg, races, wind) {
+  const x = Math.sin((wind * Math.PI) / 180), y = Math.cos((wind * Math.PI) / 180);
+  const height = (p) => p.x * x + p.y * y;
+  const [seconds, metres] = STOPPED;
+  for (const race of races) {
+    const line = moves.find((p) => p.t >= race.from);
+    const start = moves.findLast((p) => p.t >= leg.from && p.t < leg.to && height(p) <= height(line));
+    if (!start || Math.hypot(start.x - line.x, start.y - line.y) > LINE_M) continue;
+    const after = moves.filter((p) => p.t >= start.t && p.t <= leg.to);
+    const stop = after.find((p) => p.t + seconds <= leg.to
+      && after.every((q) => q.t < p.t || q.t > p.t + seconds || Math.hypot(q.x - p.x, q.y - p.y) <= metres));
+    const to = Math.round(stop?.t ?? leg.to);
+    if (to - start.t >= MIN_RACE_S) return { from: Math.round(start.t), to, gaveUp: true };
+  }
+  return null;
+}
+
+// The races with better starts and finishes, and any you may have given up.
+function betterEnds(track, races, loneLegs) {
   if (!races.length) return races;
   const moves = motion(track);
   const station = races.map((r) => windFrom(track, r.from + 60));
@@ -181,10 +236,12 @@ function betterStarts(track, races) {
     ?? windOffset(moves, r.from, r.to, station[i]));
   const known = offs.filter((o) => o != null);
   const usual = known.length ? median(known) : 0; // for a race whose tacks don't say
-  return races.map((r, i) => ({
-    from: startOf(moves, r, station[i] + (offs[i] ?? usual), races[i - 1]?.to ?? -Infinity),
-    to: r.to,
-  }));
+  const winds = station.map((w, i) => w + (offs[i] ?? usual));
+  const ends = races.map((r, i) => endOf(moves, r, winds[i]));
+  const found = races.map((r, i) => ({ from: startOf(moves, r, winds[i], ends[i - 1] ?? -Infinity), to: ends[i] }));
+  const given = loneLegs.map((leg) => gaveUp(moves, leg, found, windFrom(track, leg.from + 60) + usual))
+    .filter((g) => g && found.every((r) => shared(r, g) === 0));
+  return [...found, ...given].sort((p, q) => p.from - q.from);
 }
 
 // The races in one session, guessed from the track.
@@ -204,14 +261,22 @@ function guessRaces(track) {
     else race = null;
     last = leg;
   }
-  return betterStarts(track, races.map((legs) => {
-    const end = legs[legs.length - 1];
-    return legs.length > 1 && end.metres > HOME * legs[0].metres ? legs.slice(0, -1) : legs;
-  }).filter((legs) => legs.length > 1) // one upwind leg alone is more likely a sail home
-    .map((legs) => ({ from: Math.round(legs[0].from), top: legs[0].to, to: Math.round(legs[legs.length - 1].to) })));
+  // An upwind leg alone, or a long one at the end, is a sail home or a race you gave up.
+  const lone = [];
+  const sailed = races.filter((legs) => {
+    if (legs.length > 1 && legs[legs.length - 1].metres > HOME * legs[0].metres) lone.push(legs.pop());
+    if (legs.length === 1) lone.push(legs[0]);
+    return legs.length > 1;
+  });
+  return betterEnds(track, sailed.map((legs) => {
+    const last = legs[legs.length - 1];
+    return { from: Math.round(legs[0].from), top: legs[0].to, to: Math.round(last.to), last };
+  }), lone);
 }
 
-// The races in one session: [{ from, to }, ...] in seconds, in order.
+// The races in one session: [{ from, to }, ...] in seconds, in order. One you
+// may have given up, which could be just a sail upwind, has gaveUp set, and
+// matchRaces only uses it when TechScore lists more races than were found.
 //
 // The watch's lap button, pressed at each start and finish, beats the guess
 // (track.races: [[start, finish or null], ...]). But one forgotten press
@@ -223,8 +288,8 @@ const PRESS_NEAR_S = 180;
 export function findRaces(track) {
   const pairs = track.races || [];
   if (track.racesByHand && !pairs.length) return []; // you removed every press
-  const guesses = guessRaces(track);
-  if (!pairs.length) return guesses;
+  const seen = guessRaces(track), guesses = seen.filter((g) => !g.gaveUp);
+  if (!pairs.length) return seen;
   const last = track.points[track.points.length - 1]?.[0] ?? 0;
   const pressed = pairs.map(([from, to], i) => ({
     from,
@@ -289,20 +354,30 @@ export function matchRaces(sessions, results, byHand = null) {
     .filter(([, w]) => w && sessions.some((s) => String(s.id) === String(w.id)))
     .map(([race, w]) => ({ race, id: String(w.id), from: w.from, to: w.to }));
   const free = sessions.map((s) => s.races
-    .map((w) => ({ race: null, id: String(s.id), from: w.from, to: w.to }))
+    .map((w) => ({ race: null, id: String(s.id), from: w.from, to: w.to, gaveUp: !!w.gaveUp }))
     .filter((w) => !pinned.some((p) => p.id === w.id && shared(p, w) > 0.5 * Math.min(p.to - p.from, w.to - w.from))));
   const isFree = (race) => !pinned.some((p) => p.race === race);
   const mine = myRaces(results, byHand);
   const blocks = blocksOf(mine);
   const missing = [];
   const pair = (windows, races) => races.forEach((race, i) => { if (windows[i]) windows[i].race = race; else missing.push(race); });
+  // The first `wanted` races, with ones you may have given up only to fill in.
+  const pick = (windows, wanted) => {
+    let spare = wanted - windows.filter((w) => !w.gaveUp).length;
+    return windows.filter((w) => !w.gaveUp || spare-- > 0);
+  };
   // As many turns on the water as sessions: one turn in each session.
   // Otherwise just the first race found is your first race, and so on.
-  if (blocks.length === sessions.length) blocks.forEach((b, i) => pair(free[i], b.filter(isFree)));
-  else pair(free.flat(), mine.filter(isFree));
+  const turns = blocks.length === sessions.length ? blocks.map((b, i) => [free[i], b.filter(isFree)]) : [[free.flat(), mine.filter(isFree)]];
+  const used = turns.flatMap(([windows, races]) => {
+    const picked = pick(windows, races.length);
+    pair(picked, races);
+    return picked;
+  });
 
   const order = new Map(sessions.map((s, i) => [String(s.id), i]));
-  const found = [...pinned, ...free.flat()].sort((a, b) => order.get(a.id) - order.get(b.id) || a.from - b.from);
+  const found = [...pinned, ...used].sort((a, b) => order.get(a.id) - order.get(b.id) || a.from - b.from)
+    .map(({ race, id, from, to }) => ({ race, id, from, to }));
   return [...found, ...missing.map((race) => ({ race, id: null, from: null, to: null }))];
 }
 
