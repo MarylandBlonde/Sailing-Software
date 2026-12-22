@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Races on the speed chart.** With a whole regatta open, each race is shaded on the speed chart and labeled like its button (1B, 2B).
 - **New versions show up by themselves.** The app now switches to a new version as soon as it has downloaded it, instead of on the next open. If you're already using it, it waits until you leave the app.
 - **Max speed leaves out cuts.** A session tile's Max no longer counts stretches you cut out, such as a car ride. Sessions cut earlier are corrected by the next sync. Needs `supabase/cut_max_speed.sql` run once.
 - **Races from the lap button.** Press the watch's lap button at each race's start and finish (turn on **Lap Key** in the activity's settings), with no pausing. The session then shows each race numbered on the map and the speed timeline, and a list with its time, distance and average speed; tap a race to move the map to it. Forgot a press, or pressed by accident? With the edit login, **Fix races** under the speed chart adds or removes presses (needs `supabase/race_presses.sql` run once). New sessions get this by themselves; press the sync's recalc button once to bring in laps from older ones.

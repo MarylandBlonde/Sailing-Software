@@ -777,7 +777,17 @@ function showPart() {
   drawRaceBar();
   updatePeek(); // before drawing, so the course is fitted above the stats
   drawTrack(points, maxKn, track.pauses || [], race ? [] : track.races);
-  document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail: sails[0], track, map, canEdit: canEdit(), canMark: canMark(), fix } }));
+  document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail: sails[0], track, map, canEdit: canEdit(), canMark: canMark(), fix, bands: raceBands() } }));
+}
+
+// The races shaded on the speed chart, [from, to, label], when the whole
+// session is on screen. A regatta's are labeled like their buttons.
+function raceBands() {
+  const { races, race, regatta, track } = current;
+  if (race) return [];
+  if (!regatta) return track.races || [];
+  const unnamed = (n) => (resultsOf(regatta) ? "?" : String(n + 1));
+  return races.map((r, n) => [r.from, r.to, r.race || unnamed(n), r.id]).filter((b) => b[3] != null);
 }
 
 // "3B 11th" for each race; races TechScore doesn't list are just numbered.
