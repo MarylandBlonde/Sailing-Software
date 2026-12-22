@@ -179,6 +179,9 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .date-pill:empty { display: none; }
+/* A long regatta name is shortened, so it never runs under the weather button */
+.date-pill { max-width: calc(100% - 176px); white-space: nowrap; }
+.date-pill .kind-tag { min-width: 0; }
 
 .app-version { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 0; }
 .tiles-muted { filter: grayscale(1) brightness(1.08) contrast(.85); }
@@ -431,6 +434,26 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .place-found { color: #3d6b4f; font-size: 12px; overflow-wrap: anywhere; }
 .place-found:empty { display: none; }
 
+/* Regatta results: on the cards, and the race picker above the stats */
+.sess-result { display: flex; align-items: baseline; gap: 10px; margin: 6px 44px 0 0; }
+.sess-result b { font-size: 15px; white-space: nowrap; }
+.sess-result .unrec-link { margin-top: 0; }
+.race-bar { display: flex; gap: 6px; padding: 2px 0 10px; overflow-x: auto; scrollbar-width: none; }
+.race-bar[hidden], .race-results[hidden] { display: none; }
+.race-bar::-webkit-scrollbar { display: none; }
+.race-chip {
+  flex: none; min-height: 36px; padding: 0 13px; border: 1.5px solid #c9d0d8; border-radius: 999px; background: #fff;
+  font: 500 14px system-ui, sans-serif; color: var(--text); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.race-chip b { font-weight: 700; }
+.race-chip[aria-pressed="true"] { background: #1e6b3c; border-color: #1e6b3c; color: #fff; }
+.race-chip.missing { border-style: dashed; color: var(--muted); }
+.race-chip.race-fix { color: #1e6b3c; border-color: transparent; font-weight: 600; padding: 0 8px; }
+.race-results { padding: 8px 0 2px; font-size: 13px; color: var(--muted); }
+.race-results b { color: var(--text); }
+.race-results a { color: #1e6b3c; font-weight: 600; text-decoration: none; }
+.tl-flag { background: #1e6b3c !important; }
+
 /* Regatta boxes (regattas.js) */
 .btn-primary { font: 600 14px system-ui, sans-serif; padding: 9px 18px; border-radius: 8px; border: 0; cursor: pointer; background: #1e6b3c; color: #fff; }
 .btn-primary:hover { background: #144d2a; }
@@ -445,7 +468,7 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .new-fields { display: grid; gap: 10px; padding: 4px 2px 2px; }
 .field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .field small { font-size: 12px; }
-.field input { font: 15px system-ui, sans-serif; padding: 9px 10px; border: 1.5px solid #c9d0d8; border-radius: 8px; color: var(--text); }
+.field input, .field select { background: #fff; font: 15px system-ui, sans-serif; padding: 9px 10px; border: 1.5px solid #c9d0d8; border-radius: 8px; color: var(--text); }
 .field input:focus { outline: none; border-color: #2f7fe6; box-shadow: 0 0 0 3px rgba(47,127,230,.2); }
 .modal-form > .field { margin-bottom: 10px; }
 .form-error { color: #c62828; font-size: 13px; min-height: 0; margin: 0 0 8px !important; }

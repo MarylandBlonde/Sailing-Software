@@ -242,3 +242,21 @@ export function unrecordedBox(id = null) {
     f.rname.focus();
   });
 }
+
+// Which race is this stretch? options: [{ race, label }]. Resolves to the
+// race ("3B"), "" for "work it out for me", or null if cancelled.
+export function pickRace(options, chosen, canReset) {
+  return modal(`
+    <h3 id="modal-t">Which race is this?</h3>
+    <label class="field"><span>Race</span><select name="race">
+      ${options.map((o) => `<option value="${o.race}"${o.race === chosen ? " selected" : ""}></option>`).join("")}
+      ${canReset ? `<option value="">Work it out for me</option>` : ""}
+    </select></label>
+    <p class="form-error" role="alert"></p>
+    <div class="modal-btns"><button type="button" class="btn-plain" data-a="no">Cancel</button><button type="submit" class="btn-primary">Save</button></div>`,
+  (form, done) => {
+    options.forEach((o, i) => { F(form).race.options[i].textContent = o.label; });
+    form.addEventListener("submit", (e) => { e.preventDefault(); done(F(form).race.value); });
+    F(form).race.focus();
+  });
+}

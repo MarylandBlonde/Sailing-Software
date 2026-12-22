@@ -33,6 +33,12 @@ function button(text, className, onclick, label = "") {
   return b;
 }
 
+// Move the map to these points, clear of the panel.
+function fit(map, points) {
+  const ll = points.filter((p) => p[1] != null).map((p) => [p[1], p[2]]);
+  if (ll.length) map.fitBounds(ll, { animate: false, paddingTopLeft: [24, 72], paddingBottomRight: [24, document.getElementById("sheet").offsetHeight + 24] });
+}
+
 let onPick = null; // set while fixing: gets the spot tapped on the timeline
 document.addEventListener("timeline-pick", (e) => onPick?.(e.detail.t));
 document.addEventListener("sail-loaded", (e) => showList(e.detail));
@@ -43,8 +49,7 @@ function showList(detail) {
   const rows = (track.races || []).map(([from, to], i) => {
     const row = button("", "race-row", () => {
       const last = to ?? Infinity;
-      const ll = track.points.filter((p) => p[1] != null && p[0] >= from && p[0] <= last).map((p) => [p[1], p[2]]);
-      if (ll.length) map.fitBounds(ll, { animate: false, paddingTopLeft: [24, 72], paddingBottomRight: [24, document.getElementById("sheet").offsetHeight + 24] });
+      fit(map, track.points.filter((p) => p[0] >= from && p[0] <= last));
     }, `Show race ${i + 1} on the map`);
     row.append(el("span", "race-no", i + 1));
     if (to === null) row.append(el("span", "race-none", "No finish press"));
@@ -133,4 +138,5 @@ function startFix(detail) {
   }
   onPick = (t) => { pick = t; draw(); };
   draw();
+  fit(detail.map, pts); // the panel just grew: keep the course (and the boat on it) in view
 }

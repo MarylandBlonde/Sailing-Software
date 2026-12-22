@@ -15,7 +15,7 @@ let cleanup = null;
 
 document.addEventListener("sail-loaded", (e) => {
   if (cleanup) cleanup();
-  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || [], e.detail.track.races || []);
+  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || [], e.detail.track.races || [], e.detail.canMark);
 });
 
 // Average speed over a window of N seconds centred on each point. Time-based,
@@ -36,10 +36,12 @@ export function smoothSpeeds(points, windowS) {
 
 // canEdit: drag across the chart with the mouse to pick a stretch, then the
 // trash button asks app.js (a "trim-request" event) to cut it out.
+// canMark (a regatta): a flag button too, to say which race the stretch is
+// (a "race-request" event).
 // pauses: [[from, to], ...] seconds when the watch was paused; the line
 // stops there and leaves a gap.
 // races: [[start, finish], ...] seconds, drawn as numbered bands (finish null = not marked).
-function render(root, points, map, canEdit = false, pauses = [], races = []) {
+function render(root, points, map, canEdit = false, pauses = [], races = [], canMark = false) {
   if (!root || !points?.length) return () => {};
   const off = new AbortController();
   const sig = { signal: off.signal };
@@ -49,6 +51,9 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
     <div class="tl-wrap"><canvas aria-label="Speed over ground over time"></canvas>
       <button class="tl-trash" hidden aria-label="Cut this stretch out of the session" title="Cut this stretch out">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></g></svg>
+      </button>
+      <button class="tl-trash tl-flag" hidden aria-label="Mark this stretch as a race" title="Mark this stretch as a race">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></g></svg>
       </button></div>`;
   const q = (s) => root.querySelector(s);
   const readout = q(".tl-readout");
@@ -75,7 +80,7 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
   let speeds = [], lineVals = [], hover = null, geom = null;
   let pick = null; // the spot chosen while fixing races (races.js)
   let sel = null, dragFrom = null, dragX = 0, selLine = null; // picked stretch: { a, b } point indexes
-  const trash = q(".tl-trash");
+  const trash = q(".tl-trash"), flag = q(".tl-flag");
   const css = (n) => getComputedStyle(root).getPropertyValue(n).trim();
   const niceStep = (max) => {
     const raw = max / 3, mag = 10 ** Math.floor(Math.log10(raw));
@@ -245,10 +250,15 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
     draw();
   }
   function placeTrash() {
-    if (!sel || dragFrom !== null) { trash.hidden = true; return; }
+    const shown = sel && dragFrom === null;
+    trash.hidden = !shown;
+    flag.hidden = !shown || !canMark;
+    if (!shown) return;
     const mid = (geom.x(points[sel.a][0]) + geom.x(points[sel.b][0])) / 2;
-    trash.hidden = false;
-    trash.style.left = `${Math.max(14, Math.min(wrap.clientWidth - 14, mid))}px`;
+    const half = canMark ? 17 : 0; // side by side when there are two
+    const at = Math.max(14 + half, Math.min(wrap.clientWidth - 14 - half, mid));
+    trash.style.left = `${at + half}px`;
+    flag.style.left = `${at - half}px`;
   }
   function setSel(s) {
     sel = s;
@@ -258,7 +268,7 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
       const ll = points.slice(sel.a, sel.b + 1).filter((p) => p[1] != null).map((p) => [p[1], p[2]]);
       selLine = L.polyline(ll, { color: "#dc3545", weight: 9, opacity: 0.35, interactive: false }).addTo(map);
     }
-    if (!sel) trash.hidden = true;
+    if (!sel) trash.hidden = flag.hidden = true;
     draw();
   }
   wrap.addEventListener("pointermove", (e) => {
@@ -296,6 +306,9 @@ function render(root, points, map, canEdit = false, pauses = [], races = []) {
   trash.addEventListener("click", () => {
     if (!sel) return;
     document.dispatchEvent(new CustomEvent("trim-request", { detail: { from: points[sel.a][0], to: points[sel.b][0] } }));
+  }, sig);
+  flag.addEventListener("click", () => {
+    if (sel) document.dispatchEvent(new CustomEvent("race-request", { detail: { from: points[sel.a][0], to: points[sel.b][0] } }));
   }, sig);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sel) setSel(null); }, sig);
   document.addEventListener("trim-cancel", () => setSel(null), sig);
