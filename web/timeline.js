@@ -15,7 +15,7 @@ let cleanup = null;
 
 document.addEventListener("sail-loaded", (e) => {
   if (cleanup) cleanup();
-  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || []);
+  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || [], e.detail.track.laps || []);
 });
 
 // Average speed over a window of N seconds centred on each point. Time-based,
@@ -38,7 +38,8 @@ export function smoothSpeeds(points, windowS) {
 // trash button asks app.js (a "trim-request" event) to cut it out.
 // pauses: [[from, to], ...] seconds when the watch was paused; the line
 // stops there and leaves a gap.
-function render(root, points, map, canEdit = false, pauses = []) {
+// laps: [t, ...] seconds when the lap button was pressed, drawn as numbered lines.
+function render(root, points, map, canEdit = false, pauses = [], laps = []) {
   if (!root || !points?.length) return () => {};
   const off = new AbortController();
   const sig = { signal: off.signal };
@@ -122,6 +123,12 @@ function render(root, points, map, canEdit = false, pauses = []) {
     ctx.textAlign = "center"; ctx.textBaseline = "top";
     for (let s = 0; s <= totalS; s += tStep) ctx.fillText(fmtElapsed(s), x(t0 + s), h - PAD.b + 5);
 
+    // Lap button presses: a dashed line each, under the speed line.
+    const lapX = laps.map((t) => x(Math.max(t0, Math.min(t0 + totalS, t))));
+    ctx.strokeStyle = css("--tl-lap"); ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+    for (const lx of lapX) { ctx.beginPath(); ctx.moveTo(lx, PAD.t); ctx.lineTo(lx, PAD.t + ph); ctx.stroke(); }
+    ctx.setLineDash([]);
+
     // The line itself: a long sail packs many seconds into each pixel on a
     // phone, which looks like a jagged comb. For drawing only, average over
     // about 1.5 pixels' worth of time (never less than the 5 s data), group
@@ -170,6 +177,16 @@ function render(root, points, map, canEdit = false, pauses = []) {
     }
     strokeRun();
     ctx.stroke();
+
+    // The lap numbers, matching the badges on the map.
+    ctx.font = "700 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    lapX.forEach((lx, i) => {
+      const cy = PAD.t + ph - 8;
+      ctx.fillStyle = css("--tl-lap");
+      ctx.beginPath(); ctx.arc(lx, cy, 7, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(i + 1, lx, cy + 0.5);
+    });
 
     // Mark the top speed so it's easy to find.
     if (vals[maxIdx] > 0) {

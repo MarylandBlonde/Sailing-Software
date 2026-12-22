@@ -146,6 +146,7 @@ export function cutTrack(track, cuts) {
     ...track,
     points: cutPoints(track.points, cuts),
     maneuvers: (track.maneuvers || []).filter((m) => !inCut(m.t, cuts)),
+    laps: (track.laps || []).filter((t) => !inCut(t, cuts)),
   };
 }
 

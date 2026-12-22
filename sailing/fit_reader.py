@@ -52,6 +52,8 @@ class Sail:
     # Times the watch was paused: [(paused at, resumed at), ...]. Paused time
     # is time on the dock or the coach boat, so it isn't counted as sailing.
     pauses: list[tuple[datetime, datetime]] = field(default_factory=list)
+    # When the lap button was pressed, e.g. at the start of a race.
+    laps: list[datetime] = field(default_factory=list)
     # Raw facts for checking: the watch's timer events and Garmin's two times.
     timer_events: list[tuple[datetime, str]] = field(default_factory=list)
     elapsed_s: float | None = None
@@ -135,6 +137,25 @@ def find_pauses(
     return pauses
 
 
+def lap_presses(laps: list[dict]) -> list[datetime]:
+    """When the lap button was pressed, from the watch's lap records.
+
+    Each record is one finished lap. Only laps ended by hand count: the watch
+    also ends one when you save, and can end one every so many miles (Auto
+    Lap). The next lap starts at the moment of the press; the record's own
+    time stamp can be a second later, so it is only the fallback.
+    """
+    laps = sorted((lap for lap in laps if lap.get("start_time")), key=lambda lap: lap["start_time"])
+    presses = []
+    for i, lap in enumerate(laps):
+        if lap.get("lap_trigger") != "manual":
+            continue
+        pressed = laps[i + 1]["start_time"] if i + 1 < len(laps) else lap.get("timestamp")
+        if pressed is not None:
+            presses.append(pressed)
+    return presses
+
+
 def in_pause(time: datetime, pauses: list[tuple[datetime, datetime]]) -> bool:
     return any(a < time < b for a, b in pauses)
 
@@ -145,6 +166,7 @@ def read_sail(source: str | Path | bytes) -> Sail:
     activity_name = device = None
     points: list[TrackPoint] = []
     timer_events: list[tuple[datetime, str]] = []
+    laps: list[dict] = []
 
     fit_input = io.BytesIO(source) if isinstance(source, bytes) else str(source)
     with fitdecode.FitReader(fit_input) as reader:
@@ -173,6 +195,8 @@ def read_sail(source: str | Path | bytes) -> Sail:
             elif frame.name == "event":
                 if _get(frame, "event") == "timer" and _get(frame, "timestamp") is not None:
                     timer_events.append((_get(frame, "timestamp"), str(_get(frame, "event_type"))))
+            elif frame.name == "lap":
+                laps.append({k: _get(frame, k) for k in ("start_time", "timestamp", "lap_trigger")})
             elif frame.name == "session":
                 session = {f.name: f.value for f in frame.fields if f.value is not None}
             elif frame.name == "sport":
@@ -218,6 +242,7 @@ def read_sail(source: str | Path | bytes) -> Sail:
         max_speed_kn=_knots(session.get("enhanced_max_speed") or session.get("max_speed")),
         points=points,
         pauses=pauses,
+        laps=lap_presses(laps),
         timer_events=sorted(timer_events, key=lambda e: e[0]),
         elapsed_s=elapsed,
         timer_s=timer,

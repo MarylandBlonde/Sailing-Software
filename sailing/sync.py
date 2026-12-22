@@ -62,7 +62,8 @@ def track_doc(sail: Sail, extras: dict | None = None) -> dict:
 
     Each row is [seconds since start, lat, lon, speed in knots, heading in degrees].
     "pauses" lists when the watch was paused, [[from, to], ...] in the same
-    seconds; there are no points inside them.
+    seconds; there are no points inside them. "laps" lists when the lap button
+    was pressed, [t, ...], also in those seconds.
     `extras` (weather, maneuvers) are added as top-level keys.
     """
     t0 = sail.points[0].time
@@ -82,6 +83,7 @@ def track_doc(sail: Sail, extras: dict | None = None) -> dict:
         "fields": ["t", "lat", "lon", "kn", "hdg"],
         "points": rows,
         "pauses": [[sec(a), sec(b)] for a, b in sail.pauses],
+        "laps": [sec(t) for t in sail.laps],
     }
     doc.update(extras or {})
     return doc
