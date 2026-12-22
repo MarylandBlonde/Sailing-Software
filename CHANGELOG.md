@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Wrong races on TechScore.** If TechScore lists a race you didn't sail, tap it in the race picker and choose **I didn't sail it** (edit login). Syncs keep your change.
 - **Races on the speed chart.** With a whole regatta open, each race is shaded on the speed chart and labeled like its button (1B, 2B).
 - **New versions show up by themselves.** The app now switches to a new version as soon as it has downloaded it, instead of on the next open. If you're already using it, it waits until you leave the app.
 - **Max speed leaves out cuts.** A session tile's Max no longer counts stretches you cut out, such as a car ride. Sessions cut earlier are corrected by the next sync. Needs `supabase/cut_max_speed.sql` run once.
