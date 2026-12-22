@@ -1,6 +1,7 @@
 """Runs web/regatta-races.js in Node (the app has no JavaScript test setup of its own)."""
 
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -48,6 +49,28 @@ def test_finds_two_races_between_the_waiting():
     for race, start in zip(races, (520, 1680)):
         assert abs(race["from"] - start) <= 60
         assert abs(race["to"] - (start + 840)) <= 60
+
+
+def beat(wind, waits=60):
+    """A race whose first beat is a long starboard tack, then a port tack, both
+    45 degrees off `wind`, after reaching to and fro along the line."""
+    t, lat, lon, points = 0, 39.0, -76.4, []
+    legs = [(wind + 90, 30), (wind - 90, 30)] * (waits // 10) + [(wind + 45, 90), (wind - 45, 150), (wind + 180, 160), (wind + 45, 120), (wind - 45, 120), (wind + 180, 160)]
+    start = 60 * (waits // 10)
+    for heading, seconds in legs:
+        for _ in range(seconds):
+            points.append([t, lat, lon, 4.5, 0])
+            t += 1
+            lat += 2.3 * math.cos(math.radians(heading)) / 111320
+            lon += 2.3 * math.sin(math.radians(heading)) / (111320 * math.cos(math.radians(39)))
+    return {"points": points, "weather": None}, start
+
+
+@pytest.mark.parametrize("station_is_off", [-35, -20, 0, 20, 35])
+def test_start_is_before_the_first_tack_when_the_station_wind_is_off(station_is_off):
+    track, start = beat(60)
+    races = js("R.findRaces(d.track)", track={**track, "wind_from": 60 + station_is_off})
+    assert len(races) == 1 and abs(races[0]["from"] - start) <= 12
 
 
 def test_no_races_in_milling_about_without_wind_or_points():
