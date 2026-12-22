@@ -108,6 +108,7 @@ const RIDE_S = 240;     // look at this much of the riding before the start
 const RIDE_M = 150;     // ...no further than this from the start
 const RIDE_TIPS_M = 50; // riding shorter than this doesn't show the line's angle
 const TILT = 50;        // the line is at most this many degrees from square to the wind
+const ON_LINE_M = 1;    // this close is still on the line
 const PRACTICE_M = 40;  // further up the course than this is a practice beat, not riding
 const SLOWED = 0.65;    // you slowed down if you got below this share of your racing speed
 const LINE_M = 60;      // two starts on one line are at most about this far apart
@@ -263,7 +264,7 @@ function lineStart(moves, guess, wind, since) {
   const line = startLine(moves, guess, wind, since);
   if (line) {
     const near = moves.filter((p) => p.t >= Math.max(since, guess - 60) && p.t <= guess + 90);
-    const i = near.findLastIndex((p, k) => k && above(line, near[k - 1]) <= 0 && above(line, p) > 0);
+    const i = near.findLastIndex((p, k) => k && above(line, near[k - 1]) <= ON_LINE_M && above(line, p) > ON_LINE_M);
     if (i > 0) return { from: Math.round(near[i].t), line };
   }
   const from = spedUp(moves, guess);
