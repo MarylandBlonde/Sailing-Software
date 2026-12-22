@@ -96,6 +96,7 @@ const BEAT_S = 240;     // look at this much of the first beat
 const BACK_S = 180;     // the start is at most this long before the guess
 const PACE = 0.35;      // slower upwind than this share of the beat's pace isn't racing yet
 const SLOW_S = 12;      // ...unless it is this short, like a tack
+const MISSED_S = 30;     // a gap in the track up to this long can hide the start
 const TACK_ANGLE = [20, 75, 60]; // least and most degrees off the wind on a beat, and the most believable average
 
 const turn = (a, b) => ((a - b + 540) % 360) - 180; // degrees from b to a
@@ -118,8 +119,8 @@ function motion(track) {
 
 // The wind direction that makes port and starboard tack mirror images of each
 // other, as degrees to add to the station's. null when the tacks don't say.
-function windOffset(moves, race, station) {
-  const beat = moves.filter((p) => p.t >= race.from - BEAT_S / 2 && p.t <= race.from + BEAT_S && p.speed > 1 && Math.abs(turn(p.heading, station)) < 100);
+function windOffset(moves, from, to, station) {
+  const beat = moves.filter((p) => p.t >= from && p.t <= to && p.speed > 1 && Math.abs(turn(p.heading, station)) < 100);
   const [least, most, believable] = TACK_ANGLE;
   let best = null;
   for (let off = -40; off <= 40; off++) {
@@ -133,10 +134,20 @@ function windOffset(moves, race, station) {
   return best && best.angle <= believable ? best.off : null;
 }
 
+// The last moment before the first mark when you were back at the height of the
+// guessed start, or below it. Sailing upwind and then coming back down to the
+// line isn't racing yet: once you have started, you stay above the line.
+function lastAtLine(moves, race, x, y) {
+  const height = (p) => p.x * x + p.y * y;
+  const line = moves.find((p) => p.t >= race.from);
+  return moves.reduce((last, p) => (p.t > race.from && p.t < race.top && height(p) <= height(line) ? p.t : last), race.from);
+}
+
 // When you started sailing the first beat, or the guess if it can't be told.
 function startOf(moves, race, wind, earliest) {
   const x = Math.sin((wind * Math.PI) / 180), y = Math.cos((wind * Math.PI) / 180);
-  const near = moves.filter((p) => p.t >= race.from - BACK_S - 10 && p.t <= race.from + BEAT_S + 10);
+  const from = lastAtLine(moves, race, x, y);
+  const near = moves.filter((p) => p.t >= from - BACK_S - 10 && p.t <= from + BEAT_S + 10);
   let a = 0, b = 0;
   // Metres a second made upwind, over 14 seconds. A gap (a pause) breaks it.
   const vmg = near.map((p) => {
@@ -145,16 +156,19 @@ function startOf(moves, race, wind, earliest) {
     const s = near[b].t - near[a].t;
     return { t: p.t, v: s && b - a >= s / 3 ? ((near[b].x - near[a].x) * x + (near[b].y - near[a].y) * y) / s : 0 };
   });
-  const up = vmg.filter((p) => p.t >= race.from + 30 && p.t <= Math.min(race.to, race.from + BEAT_S) && p.v > 0.3).map((p) => p.v).sort((p, q) => p - q);
-  if (!up.length) return race.from;
+  const up = vmg.filter((p) => p.t >= from + 30 && p.t <= Math.min(race.to, from + BEAT_S) && p.v > 0.3).map((p) => p.v).sort((p, q) => p - q);
+  if (!up.length) return from;
   const pace = up[Math.floor(up.length * 0.6)];
-  let i = vmg.findIndex((p) => p.t >= race.from + 30 && p.v >= 0.7 * pace);
-  if (i < 0 || vmg[i].t > race.from + BEAT_S / 2) return race.from;
+  let i = vmg.findIndex((p) => p.t >= from + 30 && p.v >= 0.7 * pace);
+  if (i < 0 || vmg[i].t > from + BEAT_S / 2) return from;
   let start = vmg[i].t;
-  for (; i >= 0 && vmg[i].t >= Math.max(race.from - BACK_S, earliest); i--) {
+  for (; i >= 0 && vmg[i].t >= Math.max(from - BACK_S, earliest); i--) {
     if (vmg[i].v >= PACE * pace) start = vmg[i].t;
     else if (start - vmg[i].t > SLOW_S) break;
   }
+  // The watch missed some seconds just before: you set off before they began.
+  const before = vmg.findLast((p) => p.t < start);
+  if (before && start - before.t > 5 && start - before.t <= MISSED_S) start = before.t;
   return Math.round(start);
 }
 
@@ -162,10 +176,15 @@ function betterStarts(track, races) {
   if (!races.length) return races;
   const moves = motion(track);
   const station = races.map((r) => windFrom(track, r.from + 60));
-  const offs = races.map((r, i) => windOffset(moves, r, station[i]));
+  // From the first beat, or from the whole race when that beat was all one tack.
+  const offs = races.map((r, i) => windOffset(moves, r.from - BEAT_S / 2, r.from + BEAT_S, station[i])
+    ?? windOffset(moves, r.from, r.to, station[i]));
   const known = offs.filter((o) => o != null);
   const usual = known.length ? median(known) : 0; // for a race whose tacks don't say
-  return races.map((r, i) => ({ ...r, from: startOf(moves, r, station[i] + (offs[i] ?? usual), races[i - 1]?.to ?? -Infinity) }));
+  return races.map((r, i) => ({
+    from: startOf(moves, r, station[i] + (offs[i] ?? usual), races[i - 1]?.to ?? -Infinity),
+    to: r.to,
+  }));
 }
 
 // The races in one session, guessed from the track.
@@ -189,7 +208,7 @@ function guessRaces(track) {
     const end = legs[legs.length - 1];
     return legs.length > 1 && end.metres > HOME * legs[0].metres ? legs.slice(0, -1) : legs;
   }).filter((legs) => legs.length > 1) // one upwind leg alone is more likely a sail home
-    .map((legs) => ({ from: Math.round(legs[0].from), to: Math.round(legs[legs.length - 1].to) })));
+    .map((legs) => ({ from: Math.round(legs[0].from), top: legs[0].to, to: Math.round(legs[legs.length - 1].to) })));
 }
 
 // The races in one session: [{ from, to }, ...] in seconds, in order.

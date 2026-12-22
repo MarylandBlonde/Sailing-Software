@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Better race starts.** A found race now starts where you began the first beat, not after the first tack. The app works out the wind from your own tacks, since the weather station's can be well off on the water. Lap presses and races you set by hand stay as they are.
+- **Better race starts.** A found race now starts where you began the first beat, not after the first tack. The app works out the wind from your own tacks, since the weather station's can be well off on the water. Sailing upwind and back down to the line before the start no longer counts as the race. Lap presses and races you set by hand stay as they are.
 - **Wrong races on TechScore.** If TechScore lists a race you didn't sail, tap it in the race picker and choose **I didn't sail it** (edit login). Syncs keep your change.
 - **Races on the speed chart.** With a whole regatta open, each race is shaded on the speed chart and labeled like its button (1B, 2B).
 - **New versions show up by themselves.** The app now switches to a new version as soon as it has downloaded it, instead of on the next open. If you're already using it, it waits until you leave the app.
