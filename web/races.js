@@ -6,7 +6,8 @@
 // stray one. sail-loaded's detail.fix says what is on screen (null = can't
 // fix): { sails, tracks (uncut), cut, offsets, found }, one of each per
 // session, where a session's own second t is shown at t + offsets[i]. found
-// (regattas only) is the races the app found by itself. Saving fires
+// (regattas only) is the races the app found by itself. detail.bands is what
+// the speed chart shows when you aren't fixing anything. Saving fires
 // "presses-save", which app.js handles.
 import { acrossPause, meters, pairPresses, pressesOf } from "./edits.js";
 
@@ -143,7 +144,7 @@ function startFix(detail) {
     else stop();
   }
   function stop() {
-    document.dispatchEvent(new CustomEvent("races-draft", { detail: { races: detail.track.races || [], pick: null } }));
+    document.dispatchEvent(new CustomEvent("races-draft", { detail: { races: detail.bands, pick: null } }));
     showList(detail);
   }
   onPick = (t) => { pick = t; draw(); };

@@ -15,7 +15,7 @@ let cleanup = null;
 
 document.addEventListener("sail-loaded", (e) => {
   if (cleanup) cleanup();
-  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || [], e.detail.track.races || [], e.detail.canMark);
+  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || [], e.detail.bands, e.detail.canMark);
 });
 
 // Average speed over a window of N seconds centred on each point. Time-based,
@@ -40,7 +40,8 @@ export function smoothSpeeds(points, windowS) {
 // (a "race-request" event).
 // pauses: [[from, to], ...] seconds when the watch was paused; the line
 // stops there and leaves a gap.
-// races: [[start, finish], ...] seconds, drawn as numbered bands (finish null = not marked).
+// races: [[start, finish, label], ...] seconds, drawn as bands (finish null =
+// not marked). Without a label they are numbered.
 function render(root, points, map, canEdit = false, pauses = [], races = [], canMark = false) {
   if (!root || !points?.length) return () => {};
   const off = new AbortController();
@@ -191,15 +192,17 @@ function render(root, points, map, canEdit = false, pauses = [], races = [], can
     strokeRun();
     ctx.stroke();
 
-    // The race numbers at each start, matching the badges on the map.
+    // Each race's name at its start: a number matching the badge on the map,
+    // or a regatta's race number matching its button.
     ctx.font = "700 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    races.forEach(([from], i) => {
+    races.forEach(([from, , label], i) => {
       const lx = x(clampT(from));
       const cy = PAD.t + ph - 8;
       ctx.fillStyle = css("--tl-race");
-      ctx.beginPath(); ctx.arc(lx, cy, 7, 0, 2 * Math.PI); ctx.fill();
+      const text = String(label ?? i + 1), half = Math.max(7, ctx.measureText(text).width / 2 + 4);
+      ctx.beginPath(); ctx.roundRect(lx - half, cy - 7, 2 * half, 14, 7); ctx.fill();
       ctx.fillStyle = "#fff";
-      ctx.fillText(i + 1, lx, cy + 0.5);
+      ctx.fillText(text, lx, cy + 0.5);
     });
 
     // Mark the top speed so it's easy to find.
