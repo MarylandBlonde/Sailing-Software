@@ -15,7 +15,7 @@ let cleanup = null;
 
 document.addEventListener("sail-loaded", (e) => {
   if (cleanup) cleanup();
-  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || []);
+  cleanup = render(document.getElementById("timeline"), e.detail.track.points, e.detail.map, e.detail.canEdit, e.detail.track.pauses || [], e.detail.track.races || []);
 });
 
 // Average speed over a window of N seconds centred on each point. Time-based,
@@ -38,7 +38,8 @@ export function smoothSpeeds(points, windowS) {
 // trash button asks app.js (a "trim-request" event) to cut it out.
 // pauses: [[from, to], ...] seconds when the watch was paused; the line
 // stops there and leaves a gap.
-function render(root, points, map, canEdit = false, pauses = []) {
+// races: [[start, finish], ...] seconds, drawn as numbered bands (finish null = not marked).
+function render(root, points, map, canEdit = false, pauses = [], races = []) {
   if (!root || !points?.length) return () => {};
   const off = new AbortController();
   const sig = { signal: off.signal };
@@ -72,6 +73,7 @@ function render(root, points, map, canEdit = false, pauses = []) {
   });
 
   let speeds = [], lineVals = [], hover = null, geom = null;
+  let pick = null; // the spot chosen while fixing races (races.js)
   let sel = null, dragFrom = null, dragX = 0, selLine = null; // picked stretch: { a, b } point indexes
   const trash = q(".tl-trash");
   const css = (n) => getComputedStyle(root).getPropertyValue(n).trim();
@@ -122,6 +124,19 @@ function render(root, points, map, canEdit = false, pauses = []) {
     ctx.textAlign = "center"; ctx.textBaseline = "top";
     for (let s = 0; s <= totalS; s += tStep) ctx.fillText(fmtElapsed(s), x(t0 + s), h - PAD.b + 5);
 
+    // Races: a light band from start to finish, under the speed line.
+    const clampT = (t) => Math.max(t0, Math.min(t0 + totalS, t));
+    for (const [from, to] of races) {
+      const xa = x(clampT(from));
+      ctx.strokeStyle = css("--tl-race"); ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+      for (const xx of to === null ? [xa] : [xa, x(clampT(to))]) { ctx.beginPath(); ctx.moveTo(xx, PAD.t); ctx.lineTo(xx, PAD.t + ph); ctx.stroke(); }
+      ctx.setLineDash([]);
+      if (to === null) continue;
+      ctx.globalAlpha = 0.1; ctx.fillStyle = css("--tl-race");
+      ctx.fillRect(xa, PAD.t, x(clampT(to)) - xa, ph);
+      ctx.globalAlpha = 1;
+    }
+
     // The line itself: a long sail packs many seconds into each pixel on a
     // phone, which looks like a jagged comb. For drawing only, average over
     // about 1.5 pixels' worth of time (never less than the 5 s data), group
@@ -171,6 +186,17 @@ function render(root, points, map, canEdit = false, pauses = []) {
     strokeRun();
     ctx.stroke();
 
+    // The race numbers at each start, matching the badges on the map.
+    ctx.font = "700 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    races.forEach(([from], i) => {
+      const lx = x(clampT(from));
+      const cy = PAD.t + ph - 8;
+      ctx.fillStyle = css("--tl-race");
+      ctx.beginPath(); ctx.arc(lx, cy, 7, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(i + 1, lx, cy + 0.5);
+    });
+
     // Mark the top speed so it's easy to find.
     if (vals[maxIdx] > 0) {
       const mx = x(points[maxIdx][0]), my = y(vals[maxIdx]);
@@ -199,7 +225,9 @@ function render(root, points, map, canEdit = false, pauses = []) {
 
   function nearest(clientX) {
     const r = canvas.getBoundingClientRect();
-    const s = t0 + Math.max(0, Math.min(totalS, ((clientX - r.left - PAD.l) / geom.pw) * totalS));
+    return nearestIndex(t0 + Math.max(0, Math.min(totalS, ((clientX - r.left - PAD.l) / geom.pw) * totalS)));
+  }
+  function nearestIndex(s) {
     let lo = 0, hi = points.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (points[mid][0] < s) lo = mid; else hi = mid; }
     return s - points[lo][0] <= points[hi][0] - s ? lo : hi;
@@ -249,6 +277,14 @@ function render(root, points, map, canEdit = false, pauses = []) {
       if (sel) setSel(null);
     }
     setHover(nearest(e.clientX));
+    document.dispatchEvent(new CustomEvent("timeline-pick", { detail: { t: points[hover][0] } }));
+  }, sig);
+  // While you fix races: show them as they are so far, and keep the boat and
+  // the line on the spot you picked.
+  document.addEventListener("races-draft", (e) => {
+    races = e.detail.races;
+    pick = e.detail.pick;
+    setHover(pick === null ? null : nearestIndex(pick));
   }, sig);
   const endDrag = () => {
     if (dragFrom === null) return;
@@ -263,7 +299,7 @@ function render(root, points, map, canEdit = false, pauses = []) {
   }, sig);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sel) setSel(null); }, sig);
   document.addEventListener("trim-cancel", () => setSel(null), sig);
-  wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setHover(null); }, sig);
+  wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setHover(pick === null ? null : nearestIndex(pick)); }, sig);
   const ro = new ResizeObserver(() => draw());
   ro.observe(wrap);
   speeds = smoothSpeeds(points, SMOOTH_S);

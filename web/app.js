@@ -349,7 +349,7 @@ $("sat-btn").onclick = () => {
 };
 updateSatButton();
 
-function drawTrack(points, maxKn, pauses = []) {
+function drawTrack(points, maxKn, pauses = [], races = []) {
   if (!map) {
     // No +/- buttons: pinch to zoom on the phone.
     map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 22 });
@@ -402,6 +402,19 @@ function drawTrack(points, maxKn, pauses = []) {
     if (before) pair.push(pauseMarker(before, "pause", `Paused ${fmtClock(a, b)}`));
     if (after) pair.push(pauseMarker(after, "resume", `Resumed after ${fmtDuration(Math.max(60, b - a))}`));
     linkPair(pair);
+  }
+  // Races, numbered: a filled badge at the start, a hollow one at the finish.
+  races.forEach(([from, to], i) => {
+    raceMarker(from, i + 1, "start");
+    if (to !== null) raceMarker(to, i + 1, "finish");
+  });
+  function raceMarker(t, n, end) {
+    const p = points.reduce((best, q) => (Math.abs(q[0] - t) < Math.abs(best[0] - t) ? q : best));
+    L.marker([p[1], p[2]], {
+      icon: L.divIcon({ className: `race-badge race-${end}`, html: `<span>${n}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }),
+      keyboard: false,
+      zIndexOffset: end === "start" ? 610 : 600, // above the pause, tack and gybe badges
+    }).bindTooltip(`Race ${n} ${end}`).addTo(trackLayer);
   }
   trackBounds = L.latLngBounds(points.map((p) => [p[1], p[2]]));
   map.invalidateSize();
@@ -645,6 +658,25 @@ document.addEventListener("trim-request", async (e) => {
   });
 });
 
+// Corrected lap presses from the race list (races.js): e.detail is
+// [{ id, laps }, ...], one per session changed; laps null = the watch's own.
+document.addEventListener("presses-save", async (e) => {
+  if (!current || !canEdit()) return;
+  const id = current.id;
+  const before = e.detail.map((c) => ({ id: c.id, laps: editOf(c.id)?.laps ?? null }));
+  const save = async (changes) => {
+    for (const c of changes) await saveEdit(c.id, { laps: c.laps });
+    refreshSails();
+    if (current?.id !== id || $("sail-view").hidden) return;
+    await showSail(id);
+    setSheet(true);
+  };
+  try { await save(e.detail); } catch (err) {
+    return toast(/laps/.test(err.message) ? "Fixing races needs one database step first: run supabase/race_presses.sql." : `Couldn't save the races: ${err.message}`);
+  }
+  toast("Races saved", () => save(before));
+});
+
 async function showSail(id) {
   const sails = await loadSails();
   const sail = sails.find((s) => String(s.garmin_id) === id);
@@ -663,7 +695,7 @@ async function showSail(id) {
   try {
     const rawTrack = await loadTrack(sail);
     current = { id, track: rawTrack };
-    const track = cutTrack(rawTrack, sail.cuts); // your cuts left out
+    const track = cutTrack(rawTrack, sail.cuts, sail.laps); // your cuts left out
     const points = track.points; // [seconds, lat, lon, knots, heading]
     // Max = best 5 s average (same as the speed timeline), not a 1 s GPS spike.
     const maxKn = Math.max(...timelineSpeeds(points, 5)) || 1;
@@ -674,8 +706,8 @@ async function showSail(id) {
       ["Max", `${maxKn.toFixed(1)} kn`],
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
     updatePeek(); // before drawing, so the course is fitted above the stats
-    drawTrack(points, maxKn, track.pauses || []);
-    document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map, canEdit: canEdit() } }));
+    drawTrack(points, maxKn, track.pauses || [], track.races);
+    document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map, canEdit: canEdit(), fix: canEdit() ? { sails: [sail], tracks: [rawTrack], cut: [track], offsets: [0] } : null } }));
   } catch (e) {
     $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;
     $("sail-stats").firstChild.textContent = `Couldn't load this track: ${e.message}`;
