@@ -245,7 +245,15 @@ async function downloadTrack(sail) {
     cache: "no-cache",
   });
   if (!res.ok) throw new Error(`track download failed (${res.status})`);
-  return unpackTrack(await res.arrayBuffer());
+  const buf = await res.arrayBuffer();
+  try {
+    return await unpackTrack(buf);
+  } catch (e) {
+    // Say what actually arrived, so a bad file can be told from a bad unpack.
+    const head = [...new Uint8Array(buf, 0, Math.min(4, buf.byteLength))].map((b) => b.toString(16).padStart(2, "0")).join(" ");
+    console.warn("Track", sail.track_path, res.headers.get("content-type"), res.headers.get("content-encoding"), buf.byteLength, "bytes, starts", head);
+    throw new Error(`${e.message} (${sail.track_path}, ${buf.byteLength} bytes starting ${head || "empty"})`);
+  }
 }
 
 // Tracks are saved packed (sailing/trackfile.py, keep the two in step): the
