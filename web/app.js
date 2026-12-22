@@ -761,7 +761,7 @@ function showPart() {
     ["Max", `${maxKn.toFixed(1)} kn`],
   ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
   // Fixing lap presses (races.js) needs the whole session on screen.
-  const fix = canEdit() && !race ? { sails, tracks: current.tracks, cut: current.cut, offsets: current.offsets } : null;
+  const fix = canEdit() && !race ? { sails, tracks: current.tracks, cut: current.cut, offsets: current.offsets, found: current.found } : null;
   drawRaceBar();
   updatePeek(); // before drawing, so the course is fitted above the stats
   drawTrack(points, maxKn, track.pauses || [], race ? [] : track.races);
@@ -786,7 +786,7 @@ function drawRaceBar() {
   chip("All", "", !race, () => pick(null));
   races.forEach((r, n) => {
     const place = r.race && results ? ordinal(finishIn(results, r.race)) : "";
-    if (r.id == null) return chip(r.race, place, false, () => toast(`Race ${r.race} wasn't found in your track.${canEdit() ? " On a computer, drag across the speed chart where it was, then press the flag." : ""}`), "missing");
+    if (r.id == null) return chip(r.race, place, false, () => toast(`Race ${r.race} wasn't found in your track.${canEdit() ? " Press Fix races under the speed chart to add its start and finish." : ""}`), "missing");
     return chip(r.race || (results ? "Race ?" : `Race ${n + 1}`), place, r === race, () => pick(r));
   });
   if (race && canMark()) {
