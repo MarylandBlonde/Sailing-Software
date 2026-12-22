@@ -8,9 +8,9 @@
 // never goes stale. They are kept across releases and only fetched once.
 //
 // Data (sessions, tracks, map tiles, weather) always comes from the network.
-const CACHE = "sails-shell-v39";
+const CACHE = "sails-shell-v41";
 const VENDOR = "sails-vendor-v1";
-const SHELL = ["./", "index.html", "style.css", "app.js", "timeline.js", "weather.js", "basemap.js", "dashboard.js", "cardview.js", "edits.js", "races.js", "regattas.js", "config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
+const SHELL = ["./", "index.html", "style.css", "app.js", "timeline.js", "weather.js", "basemap.js", "dashboard.js", "cardview.js", "edits.js", "races.js", "regattas.js", "regatta-races.js", "config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
 // Needed for the first screen; MapLibre (1 MB) is saved the first time a map uses it.
 const VENDOR_FILES = ["vendor/leaflet-1.9.4/leaflet.js", "vendor/leaflet-1.9.4/leaflet.css", "vendor/supabase-js-2.120.1.js"];
 

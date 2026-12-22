@@ -39,3 +39,14 @@ def test_sessions_shown_together_pair_up_separately():
     # A press missing in the first session must not shift the second one.
     presses = "E.pressesOf([{laps: null}, {laps: [5, 9]}], [{laps: [1]}, {laps: [5]}])"
     assert js(f"E.pairPresses({presses}, 2)") == [{"i": 0, "from": 1, "to": None}, {"i": 1, "from": 5, "to": 9}]
+
+
+def test_fixing_a_regatta_starts_from_the_races_the_app_found():
+    races_js = (EDITS_JS.parent / "races.js").as_uri()
+    code = f"""globalThis.document = {{ addEventListener() {{}} }};
+      const {{ pressesToFix }} = await import({json.dumps(races_js)});
+      const found = [{{ races: [{{ from: 5.4, to: 9 }}] }}, {{ races: [{{ from: 1, to: 2 }}] }}, {{ races: [{{ from: 1, to: 2 }}] }}];
+      console.log(JSON.stringify(pressesToFix({{ sails: [{{ laps: null }}, {{ laps: null }}, {{ laps: [] }}], tracks: [{{ laps: [] }}, {{ laps: [7] }}, {{}}], found }})));"""
+    out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True)
+    # Session 0 has no presses: the found race. Session 1 has one. In session 2 you removed them all.
+    assert json.loads(out.stdout) == [{"i": 0, "t": 5}, {"i": 0, "t": 9}, {"i": 1, "t": 7}]

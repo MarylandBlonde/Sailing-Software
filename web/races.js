@@ -4,8 +4,9 @@
 //
 // With the edit login, "Fix races" lets you add a forgotten press or remove a
 // stray one. sail-loaded's detail.fix says what is on screen (null = can't
-// fix): { sails, tracks (uncut), cut, offsets }, one of each per session,
-// where a session's own second t is shown at t + offsets[i]. Saving fires
+// fix): { sails, tracks (uncut), cut, offsets, found }, one of each per
+// session, where a session's own second t is shown at t + offsets[i]. found
+// (regattas only) is the races the app found by itself. Saving fires
 // "presses-save", which app.js handles.
 import { acrossPause, meters, pairPresses, pressesOf } from "./edits.js";
 
@@ -31,6 +32,15 @@ function button(text, className, onclick, label = "") {
   const b = Object.assign(el("button", className, text), { type: "button", onclick });
   if (label) b.setAttribute("aria-label", label);
   return b;
+}
+
+// What you start fixing from: every press. A regatta session without any
+// starts from the races the app found, so that adding a missed one keeps them.
+export function pressesToFix({ sails, tracks, found }) {
+  const presses = pressesOf(sails, tracks);
+  const guessed = (found || []).flatMap(({ races }, i) => (sails[i].laps || tracks[i].laps?.length ? []
+    : races.flatMap((r) => [r.from, r.to]).map((t) => ({ i, t: Math.round(t) }))));
+  return [...presses, ...guessed].sort((a, b) => a.i - b.i || a.t - b.t);
 }
 
 // Move the map to these points, clear of the panel.
@@ -64,7 +74,7 @@ function showList(detail) {
     parts.push(el("div", "race-rows"));
     parts[0].append(...rows);
   }
-  if (fix) parts.push(button(pressesOf(fix.sails, fix.tracks).length ? "Fix races" : "Mark races", "race-btn link", () => startFix(detail)));
+  if (fix) parts.push(button(pressesToFix(fix).length ? "Fix races" : "Mark races", "race-btn link", () => startFix(detail)));
   document.getElementById("races").replaceChildren(...parts);
 }
 
@@ -74,7 +84,7 @@ function startFix(detail) {
   const first = (i) => (cut[i].points[0]?.[0] ?? 0) + offsets[i];
   const pts = detail.track.points;
   const start = pts[0][0], end = pts[pts.length - 1][0];
-  let presses = pressesOf(sails, tracks);
+  let presses = pressesToFix(detail.fix);
   let pick = null, touched = new Set(), toWatch = false;
 
   function draw() {

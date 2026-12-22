@@ -39,6 +39,7 @@ jobs:
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
           SUPABASE_URL: https://uahujnbvnoggwlujkssx.supabase.co
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          TECHSCORE_SAILOR: Andrey Sloan   # your name as TechScore writes it
           SINCE: ${{ inputs.since }}
           WEATHER: ${{ inputs.weather }}
           RECALC: ${{ inputs.recalc }}
