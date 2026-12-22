@@ -752,6 +752,13 @@ function nameRaces() {
 
 const canMark = () => canEdit() && !!resultsOf(current?.regatta);
 
+// The races found in each session, without the ones you may have given up that
+// didn't turn out to be needed (matchRaces).
+const shownRaces = () => current.found?.map(({ id, races }, i) => ({
+  id,
+  races: races.filter((f) => !f.gaveUp || current.races.some((r) => r.i === i && r.from === f.from + current.offsets[i])),
+}));
+
 // The whole regatta or session, or just the race that's picked.
 // Best 5 s average (same as the speed timeline), not a 1 s GPS spike.
 const bestSpeed = (points) => Math.max(...timelineSpeeds(points, 5));
@@ -773,7 +780,7 @@ function showPart() {
     ["Max", `${maxKn.toFixed(1)} kn`],
   ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
   // Fixing lap presses (races.js) needs the whole session on screen.
-  const fix = canEdit() && !race ? { sails, tracks: current.tracks, cut: current.cut, offsets: current.offsets, found: current.found } : null;
+  const fix = canEdit() && !race ? { sails, tracks: current.tracks, cut: current.cut, offsets: current.offsets, found: shownRaces() } : null;
   drawRaceBar();
   updatePeek(); // before drawing, so the course is fitted above the stats
   drawTrack(points, maxKn, track.pauses || [], race ? [] : track.races);

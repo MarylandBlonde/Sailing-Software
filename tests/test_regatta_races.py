@@ -92,6 +92,83 @@ def test_a_practice_beat_before_the_start_is_not_the_race():
         assert len(races) == 1 and abs(races[0]["from"] - start) <= 12
 
 
+def real_session(name, wind):
+    """Part of a real regatta, moved to another place: rows of [seconds, metres
+    east, metres north]. The sailor pointed out the times in the tests below."""
+    rows = json.loads((Path(__file__).parent / "data" / f"{name}.json").read_text())
+    east = 111320 * math.cos(math.radians(39))
+    points = [[t, 39 + y / 111320, -76.4 + x / east, 0, 0] for t, x, y in rows]
+    return {"points": points, "weather": {"wind": {"samples": [[t, 10, deg] for t, deg in wind]}}}
+
+
+def test_a_real_start_after_a_practice_beat():
+    wind = [(-118, 90), (242, 90), (602, 77), (962, 95), (1322, 79), (1682, 89), (2042, 86), (2402, 95)]
+    first, second = js("R.findRaces(d.track)", track=real_session("races_given_up", wind))
+    assert abs(first["from"] - 505) <= 5   # pointed out: speeding up from a stop at the line
+    assert abs(first["to"] - 1481) <= 8    # back at the height of the start
+    # The second was given up on the first beat: it starts on the same line and
+    # ends at the capsize.
+    assert second["gaveUp"] and abs(second["from"] - 1720) <= 15 and abs(second["to"] - 1850) <= 20
+
+
+def test_a_real_finish_before_turning_back_to_the_line():
+    wind = [(-18, 110), (342, 108), (702, 92), (1062, 111), (1422, 120), (1782, 125)]
+    race = js("R.findRaces(d.track)", track=real_session("race_then_next_start", wind))[0]
+    # The sailor drew the start line on the track: it is crossed at 412 and 1496,
+    # and pointed out 1496 as the finish.
+    assert abs(race["from"] - 412) <= 6
+    assert abs(race["to"] - 1496) <= 5
+
+
+def test_a_race_you_may_have_given_up_only_fills_in_for_a_missing_one():
+    found = [w(100, 900), {**w(1000, 1100), "gaveUp": True}]
+    afternoon = {"id": 8, "races": [w(50, 700), w(900, 1500), {**w(1600, 1700), "gaveUp": True}]}
+    assert match([{"id": 7, "races": found}, afternoon]) == [("1A", "7", 100), ("2A", "7", 1000), ("3B", "8", 50), ("4B", "8", 900)]
+    # Nothing is missing, or TechScore has nothing to say.
+    assert match([{"id": 7, "races": found}], {"races": ["1A"], "finishes": {}}) == [("1A", "7", 100)]
+    assert match([{"id": 7, "races": found}], None) == [(None, "7", 100)]
+
+
+def ridden(last_ride, wind):
+    """Riding to and fro along a line 30 degrees off square to the wind, then a race.
+    last_ride: the moves from the end of the riding to the first beat."""
+    t, lat, lon, points = 0, 39.0, -76.4, []
+    moves = [(120, 35, 2.2), (300, 35, 2.2)] * 3 + last_ride
+    start = sum(s for _, s, _ in moves)
+    for heading, seconds, speed in moves + [(45, 130, 2.3), (-45, 130, 2.3), (180, 190, 2.3), (45, 120, 2.3), (-45, 120, 2.3), (180, 220, 2.3), (120, 60, 1.0)]:
+        for _ in range(seconds):
+            points.append([t, lat, lon, speed * 1.944, 0])
+            t += 1
+            lat += speed * math.cos(math.radians(heading + wind)) / 111320
+            lon += speed * math.sin(math.radians(heading + wind)) / (111320 * math.cos(math.radians(39)))
+    return {"points": points, "weather": None, "wind_from": wind}, start
+
+
+@pytest.mark.parametrize("wind", [0, 90, 135, 180, 300])
+@pytest.mark.parametrize("last_ride", [
+    [(120, 17, 2.2), (0, 10, 0.2)],                # slows down, then goes
+    [(120, 17, 2.2)],                              # keeps its speed
+])
+def test_a_race_starts_on_crossing_the_line_that_was_ridden(last_ride, wind):
+    track, start = ridden(last_ride, wind)
+    (race,) = js("R.findRaces(d.track)", track=track)
+    assert abs(race["from"] - start) <= 10
+
+
+def test_a_race_ends_on_crossing_the_line_not_where_the_run_ends():
+    # The start is at 320 s. The last run is back at that height after 220 s,
+    # and goes on for another 40.
+    (race,) = js("R.findRaces(d.track)", track=sailed(MILL + [(240, 1.0), (180, -1.2), (240, 1.0), (260, -1.2)] + MILL))
+    assert abs(race["to"] - 1200) <= 15
+
+
+def test_reaching_about_after_the_finish_is_not_the_race():
+    # Down the last run, then to and fro near the line, drifting further down.
+    track = sailed(MILL + RACE + [(30, 0.1), (40, -1.0), (30, 0.1), (40, -1.0), (30, 0)] + MILL)
+    (race,) = js("R.findRaces(d.track)", track=track)
+    assert abs(race["to"] - 1160) <= 20
+
+
 def test_no_races_in_milling_about_without_wind_or_points():
     assert js("R.findRaces(d.track)", track=sailed(MILL * 3)) == []
     assert js("R.findRaces(d.track)", track={**sailed(RACE), "wind_from": None}) == []
