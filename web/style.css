@@ -1,4 +1,6 @@
 :root {
+  /* Sessions and regattas: calendar days and the track on session tiles */
+  --session: #2f7fe6; --regatta: #1e6b3c;
   --navy: #0b3d5c;
   --bg: #f4f6f8;
   --card: #fff;
@@ -236,10 +238,10 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   cursor: default; position: relative;
 }
 .cal-cell:hover, .cal-cell:focus-visible { transform: scale(1.35); z-index: 2; box-shadow: 0 2px 6px rgba(16,24,40,.22); outline: none; }
-.cal-cell.sailed { background: #2f7fe6; cursor: pointer; }
+.cal-cell.sailed { background: var(--session); cursor: pointer; }
 .cal-cell.sailed:hover, .cal-cell.sailed:focus-visible { background: #1d63c9; }
 /* Regatta days and pins: dark green */
-.cal-cell.sailed.regatta { background: #1e6b3c; }
+.cal-cell.sailed.regatta { background: var(--regatta); }
 .cal-cell.sailed.regatta:hover, .cal-cell.sailed.regatta:focus-visible { background: #144d2a; }
 
 /* Overview map markers: grow, darken and get a ring on hover */
@@ -299,6 +301,8 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sess-map { height: 200px; background: #e9ebee; cursor: pointer; }
 .sess-map, .sess-map * { cursor: pointer !important; }
 .sess-map { overflow: hidden; position: relative; }
+.sess-track { stroke: var(--session); }
+.is-regatta .sess-track { stroke: var(--regatta); }
 .sess-line-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: pic-in .25s ease; }
 .sess-pic { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; animation: pic-in .25s ease; }
 @keyframes pic-in { from { opacity: 0; } to { opacity: 1; } }

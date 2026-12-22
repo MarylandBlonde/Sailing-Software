@@ -10,7 +10,6 @@ import { cardView, mercX, mercY, latOf, SERVER_PIC } from "./cardview.js";
 
 const $ = (id) => document.getElementById(id);
 const BOAT = "UMBC FJ"; // fixed for now; there will be a way to change it later
-const PINK = "#e83ec8";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 let ctx = null;          // { sails, loadTrack, open, remove, tag }
@@ -552,7 +551,8 @@ function trackSegments(points) {
   return segs;
 }
 
-// The pink course line as an SVG over the picture, so it stays sharp on any
+// The course line (calendar colors: blue, or green for a regatta; see
+// .sess-track in style.css) as an SVG over the picture, so it stays sharp on any
 // screen (a JPEG blurs thin coloured lines into blocks). "slice" crops the
 // line the same way object-fit: cover crops the picture.
 function lineSvg(line) {
@@ -561,7 +561,7 @@ function lineSvg(line) {
   svg.setAttribute("viewBox", `0 0 ${line.w} ${line.h}`);
   svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
   svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = `<path d="${line.d}" fill="none" stroke="${PINK}" stroke-opacity=".95" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  svg.innerHTML = `<path d="${line.d}" class="sess-track" fill="none" stroke-opacity=".95" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
   return svg;
 }
 const sameLine = (svg, line) => svg?.getAttribute("viewBox") === `0 0 ${line.w} ${line.h}` && svg.firstChild?.getAttribute("d") === line.d;
@@ -834,7 +834,7 @@ async function liveCardMap(el, segs) {
     zoomControl: false, attributionControl: false, maxZoom: 18, zoomSnap: 0.25, fadeAnimation: false, zoomAnimation: false,
     dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
   });
-  const line = L.polyline(segs, { color: PINK, weight: 2.5, opacity: 0.95, interactive: false });
+  const line = L.polyline(segs, { className: "sess-track", weight: 2.5, opacity: 0.95, interactive: false });
   if (segs.length) map.fitBounds(line.getBounds(), { padding: [18, 18] });
   else map.setView([39, -76.4], 10);
   (await lightLayer()).addTo(map);
@@ -869,7 +869,7 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
   box.innerHTML = sails.map((s) => {
     const d = startOf(s);
     if (s.unrecorded) return unrecordedCardHTML(s);
-    return `<article class="sess-card${pending ? " pending" : ""}" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the session on ${ymd(d)}">
+    return `<article class="sess-card${pending ? " pending" : ""}${s.kind === "regatta" ? " is-regatta" : ""}" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the session on ${ymd(d)}">
       <div class="sess-map"></div>
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(d)}</div>
