@@ -92,24 +92,30 @@ def test_a_practice_beat_before_the_start_is_not_the_race():
         assert len(races) == 1 and abs(races[0]["from"] - start) <= 12
 
 
-def real_session():
-    """A real regatta session, moved to another place: two races, both given up
-    after a capsize. The sailor pointed out when the first one started. Rows of
-    [seconds, metres east, metres north]."""
-    rows = json.loads((Path(__file__).parent / "data" / "two_race_session.json").read_text())
+def real_session(name, wind):
+    """Part of a real regatta, moved to another place: rows of [seconds, metres
+    east, metres north]. The sailor pointed out the times in the tests below."""
+    rows = json.loads((Path(__file__).parent / "data" / f"{name}.json").read_text())
     east = 111320 * math.cos(math.radians(39))
     points = [[t, 39 + y / 111320, -76.4 + x / east, 0, 0] for t, x, y in rows]
-    wind = [[-118, 11, 90], [242, 7, 90], [602, 9, 77], [962, 9, 95], [1322, 8, 79], [1682, 9, 89], [2042, 10, 86], [2402, 10, 95]]
-    return {"points": points, "weather": {"wind": {"samples": wind}}}
+    return {"points": points, "weather": {"wind": {"samples": [[t, 10, deg] for t, deg in wind]}}}
 
 
-def test_the_real_start_a_sailor_pointed_out():
-    first, second = js("R.findRaces(d.track)", track=real_session())
-    assert abs(first["from"] - 505) <= 12  # 8:25, stopped at the line
-    assert abs(first["to"] - 1490) <= 15   # the end of the last run, not the reaching about after it
+def test_a_real_start_after_a_practice_beat():
+    wind = [(-118, 90), (242, 90), (602, 77), (962, 95), (1322, 79), (1682, 89), (2042, 86), (2402, 95)]
+    first, second = js("R.findRaces(d.track)", track=real_session("races_given_up", wind))
+    assert abs(first["from"] - 505) <= 12  # pointed out: stopped at the line
+    assert abs(first["to"] - 1490) <= 15   # the end of the last run
     # The second was given up on the first beat: it starts on the same line and
     # ends at the capsize.
     assert second["gaveUp"] and abs(second["from"] - 1720) <= 15 and abs(second["to"] - 1850) <= 20
+
+
+def test_a_real_finish_before_turning_back_to_the_line():
+    wind = [(-18, 110), (342, 108), (702, 92), (1062, 111), (1422, 120), (1782, 125)]
+    race = js("R.findRaces(d.track)", track=real_session("race_then_next_start", wind))[0]
+    assert abs(race["from"] - 424) <= 12
+    assert abs(race["to"] - 1496) <= 12    # pointed out: then back to the line for the next start
 
 
 def test_a_race_you_may_have_given_up_only_fills_in_for_a_missing_one():
