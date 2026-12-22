@@ -132,6 +132,29 @@ export function withUnrecorded(sails) {
   return [...sails, ...extra].sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
 }
 
+// A regatta's sessions count as one: they share a card and a map pin, and open
+// together. The stand-in is its first session with the numbers added up;
+// "group" holds the sessions themselves, first one first.
+export const regattaSessions = (s, sails) => (s.kind === "regatta" && s.regatta_id && !s.unrecorded
+  ? sails.filter((x) => x.regatta_id === s.regatta_id && !x.unrecorded).sort((a, b) => new Date(a.start_time) - new Date(b.start_time))
+  : [s]);
+export function groupRegattas(sails) {
+  const done = new Set();
+  return sails.flatMap((s) => {
+    if (done.has(s.garmin_id)) return [];
+    const group = regattaSessions(s, sails);
+    if (group.length < 2) return [s];
+    for (const x of group) done.add(x.garmin_id);
+    const sum = (k) => group.reduce((a, x) => a + (x[k] || 0), 0);
+    const duration_s = sum("duration_s"), distance_m = sum("distance_m");
+    return [{
+      ...group[0], group, duration_s, distance_m,
+      avg_speed_kn: duration_s ? (distance_m / duration_s) * (3600 / 1852) : 0,
+      max_speed_kn: Math.max(...group.map((x) => x.max_speed_kn || 0)),
+    }];
+  });
+}
+
 // ---------- cutting a track ----------
 
 const inCut = (t, cuts) => cuts.some(([a, b]) => t >= a && t <= b);

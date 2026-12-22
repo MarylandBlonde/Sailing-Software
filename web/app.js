@@ -4,8 +4,9 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { applyBasemap, getSetting, saveSetting } from "./basemap.js";
 import { smoothSpeeds as timelineSpeeds } from "./timeline.js";
 import { renderDashboard, showAgain, ymd, forgetSail } from "./dashboard.js";
-import { pickRegatta, editRegatta, unrecordedBox } from "./regattas.js";
-import { isEditor, initEdits, editsSnapshot, restoreEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
+import { pickRegatta, editRegatta, unrecordedBox, pickRace } from "./regattas.js";
+import { findRaces, matchRaces, joinTracks, trackPart, resultsOf, finishIn, ordinal } from "./regatta-races.js";
+import { isEditor, initEdits, editsSnapshot, restoreEdits, applyEdits, editOf, saveEdit, saveEdits, regattaOf, withUnrecorded, regattaSessions, saveRegatta, deleteRegatta, canEdit, cutTrack, mergeCuts, statsAfterCuts, acrossPause, confirmBox, toast } from "./edits.js";
 
 // Phones and desktops both get the v2 dashboard (style.css lays it out
 // one column on a phone).
@@ -452,13 +453,13 @@ function fmtClock(a, b) { return `for ${fmtDuration(Math.max(60, b - a))}`; }
 function fitTrack() {
   if (!map || !trackBounds) return;
   const sheetH = $("sheet").classList.contains("open") ? $("sheet").offsetHeight : peekHeight();
-  map.fitBounds(trackBounds, { paddingTopLeft: [24, 72], paddingBottomRight: [24, sheetH + 24] });
+  map.fitBounds(trackBounds, { animate: false, paddingTopLeft: [24, 72], paddingBottomRight: [24, sheetH + 24] });
 }
 
 // Pull-up panel: tap the handle, or drag it up or down.
 // Closed, the panel still shows its handle and the four stats.
 function peekHeight() {
-  return $("sheet-handle").offsetHeight + $("sail-stats").offsetHeight;
+  return $("sheet-handle").offsetHeight + $("race-bar").offsetHeight + $("sail-stats").offsetHeight;
 }
 function updatePeek() {
   if (!$("sheet").classList.contains("open")) document.documentElement.style.setProperty("--peek-h", `${peekHeight()}px`);
@@ -614,74 +615,199 @@ const tagger = { setKind, allPractice, editRegatta: changeRegatta, addUnrecorded
 
 const fmtCut = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);
 
-let current = null; // the sail on screen: { id, raw track }
+// What's on screen: { id, sails, tracks (uncut), cut (tracks with your cuts
+// left out), track (all of them joined), offsets, regatta, races, race }.
+// A regatta's sessions are shown together, so there can be several.
+let current = null;
+
+// A stretch of the joined track, as the parts of each session it covers:
+// [{ i, from, to }] in that session's own seconds.
+function sessionParts(from, to) {
+  return current.cut.map((t, i) => {
+    const first = t.points[0]?.[0] ?? 0, last = t.points[t.points.length - 1]?.[0] ?? 0;
+    return { i, from: Math.max(first, from - current.offsets[i]), to: Math.min(last, to - current.offsets[i]) };
+  }).filter((p) => p.to > p.from);
+}
+
 document.addEventListener("trim-request", async (e) => {
   if (!current || !canEdit()) return;
   const { from, to } = e.detail;
-  const id = current.id;
-  const raw = sailsRaw.find((s) => String(s.garmin_id) === id);
-  const before = editOf(id) || { cuts: [] };
-  const cuts = mergeCuts([...(before.cuts || []), [from, to]]);
-  const left = cutTrack(current.track, cuts).points.filter((p) => p[1] != null).length;
-  if (left < 10) return toast("That would cut the whole session. To get rid of it, use Remove on the dashboard instead.");
+  const { id, sails, tracks } = current;
+  const jobs = sessionParts(from, to).map((p) => {
+    const sid = String(sails[p.i].garmin_id);
+    const before = editOf(sid)?.cuts || [];
+    return { sid, track: tracks[p.i], raw: sailsRaw.find((s) => String(s.garmin_id) === sid), before, cuts: mergeCuts([...before, [p.from, p.to]]) };
+  });
+  if (jobs.some((j) => cutTrack(j.track, j.cuts).points.filter((p) => p[1] != null).length < 10)) {
+    return toast("That would cut the whole session. To get rid of it, use Remove on the dashboard instead.");
+  }
   const ok = await confirmBox({
     title: "Cut this stretch?",
     text: `${fmtCut(to - from)} will be taken out of this session: the map, the speed chart and its time and distance. New syncs won't bring it back.`,
     ok: "Cut",
   });
   if (!ok) return document.dispatchEvent(new Event("trim-cancel"));
-  try {
-    await saveEdit(id, { cuts, ...statsAfterCuts(raw, current.track.points, cuts, current.track.pauses) });
-  } catch (err) { return toast(`Couldn't save the cut: ${err.message}`); }
-  forgetSail(id);
-  refreshSails();
-  await showSail(id);
-  toast(`Cut ${fmtCut(to - from)} from this session`, async () => {
-    const prev = before.cuts || [];
-    await saveEdit(id, { cuts: prev, ...(prev.length ? statsAfterCuts(raw, current.track.points, prev, current.track.pauses) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
-    forgetSail(id);
+  const save = async (which) => {
+    for (const j of jobs) {
+      const cuts = j[which];
+      await saveEdit(j.sid, { cuts, ...(cuts.length ? statsAfterCuts(j.raw, j.track.points, cuts, j.track.pauses) : { duration_s: null, distance_m: null, avg_speed_kn: null }) });
+      forgetSail(j.sid);
+    }
     refreshSails();
-    showSail(id);
-  });
+    await showSail(id);
+  };
+  try { await save("cuts"); } catch (err) { return toast(`Couldn't save the cut: ${err.message}`); }
+  toast(`Cut ${fmtCut(to - from)} from this session`, () => save("before"));
 });
 
 async function showSail(id) {
   const sails = await loadSails();
   const sail = sails.find((s) => String(s.garmin_id) === id);
   if (!sail) return showDashboard();
+  const together = regattaSessions(sail, sails);
+  const regatta = sail.kind === "regatta" ? regattaOf(sail.regatta_id) : null;
   show("sail-view", sail.name || "Sail");
-  $("sail-date").textContent = ymd(new Date(sail.start_time));
+  $("sail-date").textContent = ymd(new Date(together[0].start_time));
   if (sail.kind) {
     // A small Practice / Regatta tag beside the date (names are your own text).
     const tag = Object.assign(document.createElement("span"), { className: `kind-tag kind-${sail.kind}` });
-    tag.textContent = sail.kind === "practice" ? "Practice" : regattaOf(sail.regatta_id)?.name || "Regatta";
+    tag.textContent = sail.kind === "practice" ? "Practice" : regatta?.name || "Regatta";
     $("sail-date").append(tag);
   }
+  current = null;
+  $("race-bar").hidden = $("race-results").hidden = true;
   $("sail-stats").innerHTML = `<div class="stats-msg">Loading track…</div>`;
   $("timeline").replaceChildren();
   setSheet(false);
   try {
-    const rawTrack = await loadTrack(sail);
-    current = { id, track: rawTrack };
-    const track = cutTrack(rawTrack, sail.cuts); // your cuts left out
-    const points = track.points; // [seconds, lat, lon, knots, heading]
-    // Max = best 5 s average (same as the speed timeline), not a 1 s GPS spike.
-    const maxKn = Math.max(...timelineSpeeds(points, 5)) || 1;
-    $("sail-stats").innerHTML = [
-      ["Time", fmtDuration(sail.duration_s)],
-      ["Distance", fmtNm(sail.distance_m)],
-      ["Avg", `${(sail.avg_speed_kn ?? 0).toFixed(1)} kn`],
-      ["Max", `${maxKn.toFixed(1)} kn`],
-    ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
-    updatePeek(); // before drawing, so the course is fitted above the stats
-    drawTrack(points, maxKn, track.pauses || []);
-    document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail, track, map, canEdit: canEdit() } }));
+    const tracks = await Promise.all(together.map(loadTrack));
+    const cut = tracks.map((t, i) => cutTrack(t, together[i].cuts)); // your cuts left out
+    current = { id, sails: together, tracks, cut, ...joinTracks(cut), regatta, races: [], race: null };
+    if (regatta) {
+      nameRaces();
+      current.track = { ...current.track, races: [] }; // the race picker shows them here
+    }
+    showPart();
   } catch (e) {
     $("sail-stats").innerHTML = `<div class="stats-msg"></div>`;
     $("sail-stats").firstChild.textContent = `Couldn't load this track: ${e.message}`;
     setSheet(true);
   }
 }
+
+// ---------- a regatta's races ----------
+
+// Find the races in the sessions on screen and put TechScore's numbers on them.
+function nameRaces() {
+  const c = current;
+  c.regatta = regattaOf(c.regatta.id) || c.regatta;
+  c.found ??= c.cut.map((t, i) => ({ id: c.sails[i].garmin_id, races: findRaces(t) }));
+  c.races = matchRaces(c.found, resultsOf(c.regatta), c.regatta.race_times).map((r) => {
+    const i = c.sails.findIndex((s) => String(s.garmin_id) === r.id);
+    return i < 0 ? { ...r, i: null } : { ...r, i, from: r.from + c.offsets[i], to: r.to + c.offsets[i] };
+  });
+}
+
+const canMark = () => canEdit() && !!resultsOf(current?.regatta);
+
+// The whole regatta or session, or just the race that's picked.
+function showPart() {
+  const { sails, track: whole, race } = current;
+  const track = race ? trackPart(whole, race.from, race.to) : whole;
+  const points = track.points; // [seconds, lat, lon, knots, heading]
+  if (points.length < 2) throw new Error("no GPS points");
+  // Max = best 5 s average (same as the speed timeline), not a 1 s GPS spike.
+  const maxKn = Math.max(...timelineSpeeds(points, 5)) || 1;
+  let { duration_s, distance_m } = race ? statsAfterCuts({}, points, [], track.pauses) : sails[0];
+  if (race) duration_s -= (track.pauses || []).reduce((a, [f, t]) => a + Math.max(0, Math.min(t, race.to) - Math.max(f, race.from)), 0);
+  else if (sails.length > 1) [duration_s, distance_m] = ["duration_s", "distance_m"].map((k) => sails.reduce((a, s) => a + (s[k] || 0), 0));
+  const avg = race || sails.length > 1 ? (duration_s ? ((distance_m || 0) / duration_s) * KN_PER_MPS : 0) : sails[0].avg_speed_kn ?? 0;
+  $("sail-stats").innerHTML = [
+    ["Time", fmtDuration(duration_s)],
+    ["Distance", fmtNm(distance_m)],
+    ["Avg", `${avg.toFixed(1)} kn`],
+    ["Max", `${maxKn.toFixed(1)} kn`],
+  ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
+  drawRaceBar();
+  updatePeek(); // before drawing, so the course is fitted above the stats
+  drawTrack(points, maxKn, track.pauses || []);
+  document.dispatchEvent(new CustomEvent("sail-loaded", { detail: { sail: sails[0], track, map, canEdit: canEdit(), canMark: canMark() } }));
+}
+
+// "3B 11th" for each race; races TechScore doesn't list are just numbered.
+function drawRaceBar() {
+  const { races, race, regatta } = current;
+  const results = regatta && resultsOf(regatta);
+  const bar = $("race-bar"), info = $("race-results");
+  bar.hidden = !races.length;
+  bar.replaceChildren();
+  const chip = (label, place, on, click, cls = "") => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: `race-chip ${cls}`, onclick: click });
+    b.append(Object.assign(document.createElement("b"), { textContent: label }));
+    if (place) b.append(` ${place}`);
+    b.setAttribute("aria-pressed", String(on));
+    bar.append(b);
+    return b;
+  };
+  chip("All", "", !race, () => pick(null));
+  races.forEach((r, n) => {
+    const place = r.race && results ? ordinal(finishIn(results, r.race)) : "";
+    if (r.id == null) return chip(r.race, place, false, () => toast(`Race ${r.race} wasn't found in your track.${canEdit() ? " On a computer, drag across the speed chart where it was, then press the flag." : ""}`), "missing");
+    return chip(r.race || (results ? "Race ?" : `Race ${n + 1}`), place, r === race, () => pick(r));
+  });
+  if (race && canMark()) {
+    const b = chip("Change", "", false, () => markRace(race.from, race.to, race), "race-fix");
+    b.removeAttribute("aria-pressed");
+  }
+  bar.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+  info.hidden = !results;
+  info.replaceChildren();
+  if (!results) return;
+  const bit = (label, value) => info.append(info.childNodes.length ? " · " : "", `${label} `, Object.assign(document.createElement("b"), { textContent: value }));
+  bit("Team", `${ordinal(results.place)} of ${results.teams}`);
+  for (const div of new Set(results.mine.map((m) => m.div))) {
+    const m = results.mine.find((x) => x.div === div);
+    if (m.place != null) bit(`${div} division (${m.role})`, `${ordinal(m.place)} of ${m.boats}`);
+  }
+  info.append(" · ", Object.assign(document.createElement("a"), { href: regatta.techscore_url, target: "_blank", rel: "noopener", textContent: "TechScore ›" }));
+}
+
+function pick(race) {
+  current.race = race;
+  showPart();
+}
+
+// Say which race a stretch is (or leave it to the app again). Saved on the
+// regatta, where the sync never touches it.
+async function markRace(from, to, was = null) {
+  const c = current;
+  const { regatta } = c;
+  const results = resultsOf(regatta);
+  const part = sessionParts(from, to).sort((a, b) => (b.to - b.from) - (a.to - a.from))[0];
+  if (!part) return;
+  // Your own races first, then the rest of your team's.
+  const all = Object.entries(results.finishes).flatMap(([d, f]) => Object.keys(f).map((n) => `${n}${d}`));
+  const options = [...results.races, ...all.filter((r) => !results.races.includes(r))]
+    .map((r) => ({ race: r, label: `${r} (${ordinal(finishIn(results, r))})` }));
+  const before = regatta.race_times || null;
+  const byHand = !!(was?.race && before?.[was.race]);
+  const race = await pickRace(options, was?.race || results.races.find((r) => !c.races.some((x) => x.race === r && x.id != null)), byHand);
+  if (race == null || current !== c) return;
+  const times = { ...before };
+  if (was?.race) delete times[was.race];
+  if (race) times[race] = { id: c.sails[part.i].garmin_id, from: Math.round(part.from), to: Math.round(part.to) };
+  const save = async (race_times) => {
+    await saveRegatta({ id: regatta.id, name: regatta.name, race_times });
+    refreshSails();
+    if (current !== c) return;
+    nameRaces();
+    pick(c.races.find((x) => x.race === race && x.id != null) || null);
+  };
+  try { await save(Object.keys(times).length ? times : null); } catch (e) { return toast(`Couldn't save it: ${e.message}`); }
+  toast(race ? `Marked as race ${race}` : "Back to the app's guess", () => save(before));
+}
+document.addEventListener("race-request", (e) => { if (canMark()) markRace(e.detail.from, e.detail.to); });
 
 // Routing: #sail/<id> shows a sail, anything else shows the list.
 

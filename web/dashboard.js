@@ -5,7 +5,8 @@
 // when you come back from a sail. On a phone, style.css stacks it in one column.
 
 import { lightLayer, cardStyle } from "./basemap.js";
-import { cutPoints, regattaOf } from "./edits.js";
+import { cutPoints, regattaOf, groupRegattas } from "./edits.js";
+import { resultsOf, finishIn, ordinal } from "./regatta-races.js";
 import { cardView, mercX, mercY, latOf, SERVER_PIC } from "./cardview.js";
 
 const $ = (id) => document.getElementById(id);
@@ -475,7 +476,9 @@ async function renderOverview(sails) {
 // to what you've scrolled to are drawn first (checked again before each one),
 // and until its picture is ready a card shows its course line on grey.
 const PIC_VERSION = 7; // v7: kept on the device, no labels; v6 smoothed the track line
-const picKey = (s) => `${PIC_VERSION}|${JSON.stringify(s.cuts || [])}|${s.duration_s}|${s.distance_m}`;
+const picKey = (s) => (s.group
+  ? s.group.map((x) => `${x.garmin_id}:${picKey(x)}`).join("+")
+  : `${PIC_VERSION}|${JSON.stringify(s.cuts || [])}|${s.duration_s}|${s.distance_m}`);
 const pics = new Map(); // String(garmin_id) -> { key, w, url, line }, for this visit
 const snapQueue = [];
 let snapping = false;
@@ -529,6 +532,18 @@ function remember(id, rec) {
 // card looks just as it does when drawn from the full track); otherwise
 // from the downloaded track.
 async function cardSegs(s, el) {
+  if (s.group) {
+    // Several sessions on one card: all their lines, framed together.
+    const parts = await Promise.all(s.group.map((x) => cardSegs(x, el)));
+    if (parts.every((p) => p.smoothed)) {
+      const boxes = parts.map((p) => p.bounds);
+      const bounds = boxes.every(Boolean)
+        ? [0, 1].map((i) => [0, 1].map((j) => Math[i ? "max" : "min"](...boxes.map((b) => b[i][j])))) : null;
+      return { segs: parts.flatMap((p) => p.segs), smoothed: true, bounds };
+    }
+    const tracks = await Promise.all(s.group.map((x) => track(x, el)));
+    return { segs: tracks.flatMap((t, i) => trackSegments(cutPoints(t.points, s.group[i].cuts))), smoothed: false, bounds: null };
+  }
   const pv = preview(s);
   if (pv?.line?.length) {
     const bounds = s.south != null ? [[s.south, s.west], [s.north, s.east]] : null;
@@ -800,6 +815,7 @@ function keepPicture(s, el, rec) {
 // or it wouldn't cover the card or would look soft: the card is then drawn
 // here as usual.
 async function syncPicture(s, view, w, h) {
+  if (s.group) return null; // it only shows one of the sessions
   const pic = preview(s)?.pic;
   if (!pic?.path || pic.v !== SERVER_PIC.v || !ctx.loadPicture || s.south == null) return null;
   const scale = 2 ** (view.zoom - pic.z); // card pixels per picture pixel
@@ -869,12 +885,14 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
   box.innerHTML = sails.map((s) => {
     const d = startOf(s);
     if (s.unrecorded) return unrecordedCardHTML(s);
+    const days = [...new Set((s.group || [s]).map((x) => ymd(startOf(x))))];
+    const range = days.length > 1 ? `${shortDate(d)} – ${longDate(startOf(s.group[s.group.length - 1]))}` : null;
     return `<article class="sess-card${pending ? " pending" : ""}${s.kind === "regatta" ? " is-regatta" : ""}" data-id="${s.garmin_id}" tabindex="0" aria-label="Open the session on ${ymd(d)}">
       <div class="sess-map"></div>
       <div class="sess-info">
         <div class="sess-title"><span class="sess-boat">${ICON.boat}</span>${ymd(d)}</div>
-        <div class="sess-date">${longDate(d)}</div>
-        <div class="sess-sub"><span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span> · ${dayDate(d)}</div>
+        <div class="sess-date">${range || longDate(d)}</div>
+        <div class="sess-sub"><span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span> · ${range || dayDate(d)}</div>
         ${tagHTML(s) ? `<div class="sess-tag">${tagHTML(s)}</div>` : ""}
         <div class="sess-line sess-place">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
         <div class="sess-row">
@@ -906,11 +924,20 @@ function renderSessions(sails, box = $("sessions"), pending = false) {
   }
 }
 
-// "Results on TechScore" on every regatta card whose regatta has a link.
-// (The card itself opens the session; only this line opens TechScore.)
+// Your team's place, and "Results on TechScore" when the regatta has a link.
+// (The card itself opens the session; only the link opens TechScore.)
 function resultsLink(s) {
-  const url = s.kind === "regatta" ? regattaOf(s.regatta_id)?.techscore_url : null;
-  return url ? `<a class="sess-line unrec-link" href="${esc(url)}" target="_blank" rel="noopener">Results on TechScore ›</a>` : "";
+  const r = s.kind === "regatta" ? regattaOf(s.regatta_id) : null;
+  if (!r?.techscore_url) return "";
+  const res = resultsOf(r);
+  return `<div class="sess-result">${res ? `<b>${ordinal(res.place)} of ${res.teams}</b>` : ""}<a class="sess-line unrec-link" href="${esc(r.techscore_url)}" target="_blank" rel="noopener">Results on TechScore ›</a></div>`;
+}
+
+// "Race 5B 9th · 6B 9th", for a regatta with no session to open.
+function racesLine(r) {
+  const res = resultsOf(r);
+  if (!res?.races?.length) return "";
+  return `<div class="sess-line unrec-wx">${ICON.trophy}<span>${esc(res.races.map((x) => `${x} ${ordinal(finishIn(res, x))}`).join(" · "))}</span></div>`;
 }
 
 // A regatta sailed without the watch: no map, just its name, days and place.
@@ -929,6 +956,7 @@ function unrecordedCardHTML(s) {
         <div class="sess-tag"><span class="kind-tag kind-regatta">Regatta · ${esc(s.name)}</span></div>
         <div class="sess-line sess-place">${ICON.pin}<span><span data-place="${s.garmin_id}">${esc(placeOf(s))}</span>${hostOf(s)}</span></div>
         ${unrecordedWeather(r)}
+        ${racesLine(r)}
         ${resultsLink(s)}
         ${ctx.tag ? `<button class="sess-more" aria-label="More for this regatta" aria-haspopup="menu">${ICON.dots}</button>` : ""}
       </div>
@@ -982,20 +1010,28 @@ function openMenu(btn, s) {
   const items = [];
   if (s.unrecorded) {
     items.push(["edit", ICON.pencil, "Edit regatta"], ["delete", ICON.trash, "Delete regatta", "pop-danger"]);
+  } else if (s.group) {
+    // Several sessions: take one out (it goes back to Pending) to change it.
+    if (ctx.tag) {
+      items.push(["edit", ICON.pencil, "Edit regatta name or link"]);
+      const time = (x) => startOf(x).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      s.group.forEach((x, i) => items.push([`out-${i}`, ICON.clock, `Move ${time(x)} to Pending`]));
+    }
   } else if (ctx.tag) {
     if (s.kind !== "practice") items.push(["practice", ICON.flag, "Mark as practice"]);
     items.push(["regatta", ICON.trophy, s.kind === "regatta" ? "Change regatta" : "Mark as regatta"]);
     if (s.kind === "regatta" && regattaOf(s.regatta_id)) items.push(["edit", ICON.pencil, "Edit regatta name or link"]);
     if (s.kind) items.push(["pending", ICON.clock, "Move back to Pending"]);
   }
-  if (!s.unrecorded && ctx.remove) items.push(["remove", ICON.trash, "Remove", "pop-danger"]);
+  if (!s.unrecorded && !s.group && ctx.remove) items.push(["remove", ICON.trash, "Remove", "pop-danger"]);
   menuEl.innerHTML = items.map(([a, icon, label, cls]) => `<button role="menuitem" data-a="${a}"${cls ? ` class="${cls}"` : ""}>${icon}<span>${label}</span></button>`).join("");
   menuEl.addEventListener("click", (e) => {
     const a = e.target.closest("button")?.dataset.a;
     if (!a) return;
     e.stopPropagation();
     closeMenu();
-    if (a === "remove") ctx.remove(s);
+    if (a.startsWith("out-")) ctx.tag.setKind(s.group[+a.slice(4)], null);
+    else if (a === "remove") ctx.remove(s);
     else if (a === "delete") ctx.tag.deleteUnrecorded(s);
     else if (a === "edit") ctx.tag.editRegatta(s);
     else ctx.tag.setKind(s, a === "pending" ? null : a);
@@ -1032,7 +1068,7 @@ function applySeason(key) {
   const inS = ofType(ctx.sails).filter((s) => inSeason(s, season));
   renderStats(inS);
   renderCalendar(inS);
-  renderOverview(inS);
+  renderOverview(groupRegattas(inS));
 }
 
 // Pending: new sessions waiting for you to mark them practice or regatta
@@ -1055,7 +1091,7 @@ function renderRecent() {
   const list = ofType(ctx.sails).filter((s) => !pend.has(s.garmin_id));
   $("sessions-none").hidden = list.length > 0;
   $("sessions-none").textContent = type === "practice" ? "No practice sessions yet." : type === "regatta" ? "No regatta sessions yet." : "Nothing here yet: mark the sessions above as practice or regatta.";
-  renderSessions(list);
+  renderSessions(groupRegattas(list));
 }
 
 // sails: newest first. loadTrack(sail) -> track JSON. open(sail) shows it.

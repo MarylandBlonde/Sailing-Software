@@ -1,0 +1,124 @@
+"""Runs web/regatta-races.js in Node (the app has no JavaScript test setup of its own)."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+RACES_JS = Path(__file__).parent.parent / "web" / "regatta-races.js"
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+
+
+def js(expression: str, **data):
+    code = (
+        f"import * as R from {json.dumps(RACES_JS.as_uri())};"
+        f"const d = JSON.parse(await new Response(process.stdin).text());"
+        f"console.log(JSON.stringify({expression}));"
+    )
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", code.replace("new Response(process.stdin).text()",
+         "(async()=>{let s='';for await(const c of process.stdin)s+=c;return s})()")],
+        input=json.dumps(data), capture_output=True, text=True, check=True,
+    )
+    return json.loads(out.stdout)
+
+
+def sailed(moves):
+    """A track from [(seconds, metres upwind a second), ...], wind from the north,
+    zigzagging across the wind while going up or down."""
+    t, lat, x, points = 0, 39.0, 0.0, []
+    for seconds, vmg in moves:
+        for _ in range(seconds):
+            points.append([t, lat, -76.4 + x / 86500, 2.5, 0])
+            t += 1
+            lat += vmg / 111320
+            x += 1.2 if t // 40 % 2 else -1.2
+    return {"points": points, "wind_from": 0, "weather": None}
+
+
+MILL = [(40, 0.7), (40, -0.7)] * 4  # to and fro near the line for 320 s
+RACE = [(240, 1.0), (180, -1.2), (240, 1.0), (180, -1.2)]  # 840 s
+
+
+def test_finds_two_races_between_the_waiting():
+    races = js("R.findRaces(d.track)", track=sailed([(200, -1.5)] + MILL + RACE + MILL + RACE + MILL + [(500, 0.9)]))
+    assert len(races) == 2
+    for race, start in zip(races, (520, 1680)):
+        assert abs(race["from"] - start) <= 60
+        assert abs(race["to"] - (start + 840)) <= 60
+
+
+def test_no_races_in_milling_about_without_wind_or_points():
+    assert js("R.findRaces(d.track)", track=sailed(MILL * 3)) == []
+    assert js("R.findRaces(d.track)", track={**sailed(RACE), "wind_from": None}) == []
+    assert js("R.findRaces(d.track)", track={"points": []}) == []
+
+
+def test_lap_presses_beat_the_guess():
+    track = sailed(MILL + RACE + MILL + RACE)  # races at 320-1160 and 1480-2320
+    find = lambda pairs: [(r["from"], r["to"]) for r in js("R.findRaces(d.track)", track={**track, "races": pairs})]
+    assert find([[300, 1170], [1470, 2310]]) == [(300, 1170), (1470, 2310)]
+    # The last finish press was forgotten: the track shows about where it ended.
+    (_, last) = find([[300, 1170], [1470, None]])
+    assert last[0] == 1470 and abs(last[1] - 2320) <= 60
+    # The first start press was forgotten, so the pairs are the waits: keep the
+    # guesses, with the ends moved to the presses.
+    first, second = find([[1170, 1470], [2310, None]])
+    assert abs(first[0] - 320) <= 60 and first[1] == 1170 and second == (1470, 2310)
+    # Pressed in a session where no race can be seen.
+    assert [(r["from"], r["to"]) for r in js("R.findRaces(d.track)", track={**sailed(MILL * 3), "races": [[50, 400]]})] == [(50, 400)]
+
+
+RESULTS = {"races": ["1A", "2A", "3B", "4B"], "finishes": {"A": {"1": "DNF"}, "B": {"3": "11"}}}
+w = lambda a, b: {"from": a, "to": b}
+
+
+def match(sessions, results=RESULTS, by_hand=None):
+    found = js("R.matchRaces(d.s, d.r, d.h)", s=sessions, r=results, h=by_hand)
+    return [(m["race"], m["id"], m["from"]) for m in found]
+
+
+def test_each_turn_on_the_water_goes_with_its_session():
+    # Only one race found in the morning: the afternoon's are still 3B and 4B.
+    got = match([{"id": 7, "races": [w(100, 900)]}, {"id": 8, "races": [w(50, 700), w(900, 1500)]}])
+    assert got == [("1A", "7", 100), ("3B", "8", 50), ("4B", "8", 900), ("2A", None, None)]
+
+
+def test_extra_races_have_no_name_and_no_results_is_fine():
+    sessions = [{"id": 7, "races": [w(1, 9), w(20, 30)]}]
+    assert match(sessions, {"races": ["1B"], "finishes": {}}) == [("1B", "7", 1), (None, "7", 20)]
+    assert match(sessions, None) == [(None, "7", 1), (None, "7", 20)]
+
+
+def test_what_you_set_by_hand_wins():
+    sessions = [{"id": 7, "races": [w(100, 900)]}, {"id": 8, "races": [w(50, 700), w(900, 1500)]}]
+    got = match(sessions, by_hand={"2A": {"id": 7, "from": 110, "to": 890}})
+    assert got == [("2A", "7", 110), ("3B", "8", 50), ("4B", "8", 900), ("1A", None, None)]
+
+
+def test_joined_tracks_keep_everything_in_step():
+    a = {"points": [[10, 1, 1, 2, 0], [100, 1, 1, 2, 0]], "pauses": [[20, 30]], "maneuvers": [{"t": 50}],
+         "weather": {"wind": {"avg_kn": 10, "from_deg": 350, "gust_kn": 12, "samples": [[0, 10, 350]]}}}
+    b = {"points": [[0, 1, 1, 2, 0], [40, 1, 1, 2, 0]], "pauses": [[5, 6]], "maneuvers": [{"t": 7}],
+         "weather": {"wind": {"avg_kn": 14, "from_deg": 10, "gust_kn": 20, "samples": [[0, 14, 10]]}}}
+    j = js("R.joinTracks([d.a, d.b])", a=a, b=b)
+    assert j["offsets"] == [0, 160]
+    t = j["track"]
+    assert [p[0] for p in t["points"]] == [10, 100, 160, 200]
+    assert t["pauses"] == [[20, 30], [165, 166]] and [m["t"] for m in t["maneuvers"]] == [50, 167]
+    wind = t["weather"]["wind"]
+    assert (wind["avg_kn"], wind["from_deg"], wind["from_text"], wind["gust_kn"]) == (12, 0, "N", 20)
+    assert wind["samples"] == [[0, 10, 350], [160, 14, 10]]
+
+
+def test_results_only_count_for_the_link_they_came_from():
+    r = {"results": {"place": 3, "path": "/f26/john-quinn/"}, "techscore_url": "https://scores.collegesailing.org/f26/john-quinn"}
+    assert js("R.resultsOf(d.r)?.place", r=r) == 3
+    assert js("R.resultsOf(d.r)", r={**r, "techscore_url": "https://scores.collegesailing.org/f26/mccurdy/"}) is None
+
+
+def test_ordinals():
+    assert js("d.v.map(R.ordinal)", v=["1", "2", "3", "4", "11", "12", "13", "21", "DNF"]) == [
+        "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "DNF"]

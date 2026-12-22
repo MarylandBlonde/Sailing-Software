@@ -22,6 +22,7 @@ import os
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 
+from . import techscore
 from .fit_reader import Sail, TrackPoint, find_pauses, haversine_m, read_sail
 from .maneuvers import detect_maneuvers
 from .preview import session_preview
@@ -299,6 +300,68 @@ def regatta_weather(store=None, get_json=None) -> int:
     return done
 
 
+def results_due(row: dict, path: str, now: datetime) -> bool:
+    """Is it time to look at this regatta's TechScore pages (again)?
+
+    TechScore doesn't say when scores are final, so: every sync around the
+    regatta, once a day for the two weeks after it, then never again. Scores
+    that still don't have you in them get a month.
+    """
+    saved, checked = row.get("results") or {}, _when(row.get("results_checked_at"))
+    if checked is None or saved.get("path") != path or saved.get("v") != techscore.VERSION:
+        return True
+    # (TechScore gives local time; a few hours either way don't matter here.)
+    start = datetime.fromisoformat(saved["start"]).replace(tzinfo=timezone.utc) if saved.get("start") else checked
+    since = now - start
+    if timedelta(0) <= since <= timedelta(days=3):
+        return True
+    if since > timedelta(days=14 if saved.get("races") else 30):
+        return False
+    return now - checked >= timedelta(hours=23)
+
+
+def regatta_results(store=None, fetch=None, now: datetime | None = None) -> int:
+    """Your finishes for every regatta with a TechScore link.
+
+    TECHSCORE_SAILOR is your name as TechScore writes it. Never raises: the
+    sync carries on without it.
+    """
+    sailor = os.environ.get("TECHSCORE_SAILOR", "").strip()
+    if not sailor:
+        return 0
+    fetch = fetch or techscore.fetch_page
+    now = now or datetime.now(timezone.utc)
+    done = 0
+    try:
+        store = store or SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+        rows = store.list_regattas()
+    except Exception:
+        log.exception("Couldn't read regattas")
+        return 0
+    if rows and "results" not in rows[0]:
+        log.warning("Regatta results aren't saved yet. Run supabase/regatta_results.sql once in Supabase's SQL editor.")
+        return 0
+    for r in rows:
+        path = techscore.regatta_path(r.get("techscore_url"))
+        if not path or not results_due(r, path, now):
+            continue
+        try:
+            scores = fetch(path + "full-scores/")
+            page = scores or fetch(path)
+            found = techscore.results_for(sailor, scores, fetch(path + "sailors/") if scores else None) or {}
+            start = techscore.regatta_start(page) if page else None
+            results = {**found, "v": techscore.VERSION, "path": path, "start": start}
+            store.update_regatta(r["id"], {"results": results, "results_checked_at": now.isoformat()})
+            if found:
+                log.info("Results for %s: %s of %s, races %s", r.get("name"), found["place"], found["teams"], " ".join(found["races"]))
+                done += 1
+            else:
+                log.info("No results for you yet in %s", r.get("name"))
+        except Exception:
+            log.exception("Couldn't read TechScore results for %s", r.get("name"))
+    return done
+
+
 def fix_max_speed(store: SupabaseStore, row: dict, doc: dict) -> None:
     """Sails saved before 2026-12-13 have Garmin's 1 s peak as max speed.
     Swap in the 5 s best, which is what the app's speed timeline can show."""
@@ -476,6 +539,8 @@ def main() -> None:
             # Regattas sailed without the watch: weather for the time you gave.
             # Runs even if Garmin sign-in failed (it doesn't need Garmin).
             regatta_weather()
+            # Your finishes, for regattas with a TechScore link.
+            regatta_results()
 
 
 if __name__ == "__main__":
